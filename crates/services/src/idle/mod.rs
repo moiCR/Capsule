@@ -99,7 +99,8 @@ impl IdleService {
             }
 
             let is_video_playing = {
-                let players = crate::mpris::MprisService::fetch_all_players().await;
+                let players =
+                    crate::mpris::MprisService::fetch_all_players_with_config(&self.config).await;
                 players.iter().any(|p| {
                     if !p.is_playing {
                         return false;

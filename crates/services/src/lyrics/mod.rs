@@ -1,7 +1,10 @@
+use crate::infra::cache::BoundedCache;
 use serde::Deserialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+const LYRICS_CACHE_CAPACITY: usize = 64;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LyricLine {
@@ -55,19 +58,14 @@ struct LrclibResponse {
 
 #[derive(Clone)]
 pub struct LyricsService {
-    client: reqwest::Client,
-    cache: Arc<Mutex<HashMap<String, Option<TrackLyrics>>>>,
+    cache: Arc<Mutex<BoundedCache<String, Option<TrackLyrics>>>>,
     fetching: Arc<Mutex<HashSet<String>>>,
 }
 
 impl LyricsService {
     pub fn new() -> Self {
         Self {
-            client: reqwest::Client::builder()
-                .timeout(Duration::from_secs(3))
-                .build()
-                .unwrap_or_default(),
-            cache: Arc::new(Mutex::new(HashMap::new())),
+            cache: Arc::new(Mutex::new(BoundedCache::new(LYRICS_CACHE_CAPACITY))),
             fetching: Arc::new(Mutex::new(HashSet::new())),
         }
     }
@@ -77,7 +75,7 @@ impl LyricsService {
         let key = format!("{} - {}", clean_title.to_lowercase(), artist.to_lowercase());
         let raw_key = format!("{} - {}", title.to_lowercase(), artist.to_lowercase());
 
-        if let Ok(guard) = self.cache.lock() {
+        if let Ok(mut guard) = self.cache.lock() {
             if let Some(res) = guard.get(&key) {
                 return Some(res.clone());
             }
@@ -103,8 +101,8 @@ impl LyricsService {
         let key = format!("{} - {}", clean_title.to_lowercase(), artist.to_lowercase());
         let raw_key = format!("{} - {}", title.to_lowercase(), artist.to_lowercase());
 
-        if let Ok(guard) = self.cache.lock() {
-            if guard.contains_key(&key) || guard.contains_key(&raw_key) {
+        if let Ok(mut guard) = self.cache.lock() {
+            if guard.get(&key).is_some() || guard.get(&raw_key).is_some() {
                 return;
             }
         }
@@ -116,15 +114,15 @@ impl LyricsService {
             guard.insert(key.clone());
         }
 
-        let client = self.client.clone();
         let cache = self.cache.clone();
         let fetching = self.fetching.clone();
         let _raw_title = title.clone();
         let raw_artist = artist.clone();
 
         crate::spawn_tokio(async move {
+            let client = crate::infra::http::shared_client();
             let result = fetch_lrclib(
-                &client,
+                client,
                 &clean_title,
                 &raw_artist,
                 album.as_deref(),
@@ -134,7 +132,9 @@ impl LyricsService {
 
             if let Ok(mut guard) = cache.lock() {
                 guard.insert(key.clone(), result.clone());
-                guard.insert(raw_key, result);
+                if raw_key != key {
+                    guard.insert(raw_key, result);
+                }
             }
 
             if let Ok(mut guard) = fetching.lock() {

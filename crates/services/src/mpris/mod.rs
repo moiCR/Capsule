@@ -60,13 +60,15 @@ impl MprisService {
     }
 
     pub async fn fetch_all_players() -> Vec<MediaTrack> {
-        crate::spawn_tokio(async move {
-            let config = ConfigService::new();
-            let allowed = config.get().mpris.players.clone();
-            poll_all_players_dbus(&allowed).await
-        })
-        .await
-        .unwrap_or_default()
+        let config = ConfigService::new();
+        Self::fetch_all_players_with_config(&config).await
+    }
+
+    pub async fn fetch_all_players_with_config(config: &ConfigService) -> Vec<MediaTrack> {
+        let allowed = config.get().mpris.players.clone();
+        crate::spawn_tokio(async move { poll_all_players_dbus(&allowed).await })
+            .await
+            .unwrap_or_default()
     }
 
     pub async fn play_pause_bus(bus_name: &str) -> bool {
@@ -476,10 +478,7 @@ async fn resolve_art_url(url: &str) -> Option<String> {
     if Path::new(&cache_path).is_file() {
         return Some(cache_path);
     }
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(3))
-        .build()
-        .ok()?;
+    let client = crate::infra::http::shared_client();
     let bytes = client
         .get(url)
         .send()
@@ -490,7 +489,9 @@ async fn resolve_art_url(url: &str) -> Option<String> {
         .bytes()
         .await
         .ok()?;
-    image::load_from_memory(&bytes).ok()?;
+    if !crate::infra::cache::is_valid_image_bytes(&bytes) {
+        return None;
+    }
     let pending_path = format!("{cache_path}.pending");
     tokio::fs::write(&pending_path, bytes).await.ok()?;
     tokio::fs::rename(&pending_path, &cache_path).await.ok()?;

@@ -1,6 +1,7 @@
 use arc_swap::ArcSwap;
 use serde::Deserialize;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +55,7 @@ fn map_weather_code_to_icon(code: u32) -> &'static str {
 #[derive(Clone)]
 pub struct WeatherService {
     status: Arc<ArcSwap<Option<WeatherStatus>>>,
+    started: Arc<AtomicBool>,
 }
 
 impl Default for WeatherService {
@@ -64,15 +66,20 @@ impl Default for WeatherService {
 
 impl WeatherService {
     pub fn new() -> Self {
-        let status = Arc::new(ArcSwap::from_pointee(None));
-        let status_clone = status.clone();
+        Self {
+            status: Arc::new(ArcSwap::from_pointee(None)),
+            started: Arc::new(AtomicBool::new(false)),
+        }
+    }
 
+    pub fn ensure_started(&self) {
+        if self.started.swap(true, Ordering::AcqRel) {
+            return;
+        }
+
+        let status_clone = self.status.clone();
         crate::spawn_tokio(async move {
-            let client = reqwest::Client::builder()
-                .timeout(Duration::from_secs(6))
-                .user_agent("curl/7.88.1")
-                .build()
-                .unwrap_or_default();
+            let client = crate::infra::http::shared_client();
 
             loop {
                 if let Ok(res) = client.get("https://wttr.in/?format=j1").send().await
@@ -112,11 +119,10 @@ impl WeatherService {
                 tokio::time::sleep(Duration::from_secs(900)).await;
             }
         });
-
-        Self { status }
     }
 
     pub fn get_status(&self) -> Option<WeatherStatus> {
+        self.ensure_started();
         (**self.status.load()).clone()
     }
 }
