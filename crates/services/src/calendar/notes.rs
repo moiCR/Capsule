@@ -119,7 +119,10 @@ impl CalendarNotesService {
     }
 
     pub fn all_notes(&self) -> HashMap<String, String> {
-        self.data.read().map(|g| g.notes.clone()).unwrap_or_default()
+        self.data
+            .read()
+            .map(|g| g.notes.clone())
+            .unwrap_or_default()
     }
 
     pub fn all_dates_with_notes(&self) -> std::collections::HashSet<String> {

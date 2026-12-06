@@ -93,7 +93,9 @@ impl RenderOnce for Switch {
             });
 
         if !self.disabled {
-            track = track.cursor_pointer().hover(move |s| s.bg(hover_track_bg));
+            track = track
+                .cursor_pointer()
+                .hover_style(move |s| s.bg(hover_track_bg));
 
             if let Some(on_click) = self.on_click {
                 track = track.on_click(move |evt, window, app| {

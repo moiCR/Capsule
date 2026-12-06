@@ -358,9 +358,7 @@ impl Render for LockScreen {
                         ),
                 )
             })
-            .when(self.is_primary, |d| {
-                d.child(render_power_menu(&theme))
-            });
+            .when(self.is_primary, |d| d.child(render_power_menu(&theme)));
 
         let content = if self.is_primary {
             let has_lyrics = if cx.has_global::<AppState>() {
@@ -381,7 +379,8 @@ impl Render for LockScreen {
             };
 
             let middle_widget = if has_lyrics {
-                render_lyrics(&theme, self.current_lyric_idx, lyric_anim_progress, cx).into_any_element()
+                render_lyrics(&theme, self.current_lyric_idx, lyric_anim_progress, cx)
+                    .into_any_element()
             } else {
                 render_lockscreen_media_player(&theme, cx).into_any_element()
             };

@@ -65,7 +65,7 @@ fn tile(
         .border_color(border_color)
         .cursor_pointer()
         .transitions(|transitions| transitions.bg(duration.with_easing(ease_in_out)))
-        .hover(move |style| style.bg(hover_bg))
+        .hover_style(move |style| style.bg(hover_bg))
         .on_hover(cx.listener(move |this, &hovered, _, cx| {
             if hovered && this.mouse_moved {
                 this.select(index, cx);

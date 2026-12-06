@@ -191,7 +191,7 @@ pub fn render(
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(move |s| s.bg(theme.primary_hover()))
+                    .hover_style(move |s| s.bg(theme.primary_hover()))
                     .on_click(cx.listener(|this, _, _, cx| this.dispatch(Action::Media(0), cx)))
                     .child(
                         svg()

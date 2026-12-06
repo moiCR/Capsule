@@ -99,18 +99,24 @@ pub fn render_auth_modal(
                                     theme.outline_variant().opacity(0.40)
                                 })
                                 .focused_border_color(theme.primary())
-                                .on_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                                    let theme = cx.global::<Theme>().clone();
-                                    this.password_input.handle_mouse_down(event, window, &theme);
-                                    cx.notify();
-                                }))
-                                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                                    if this.password_input.is_dragging {
+                                .on_mouse_down(cx.listener(
+                                    |this, event: &MouseDownEvent, window, cx| {
                                         let theme = cx.global::<Theme>().clone();
-                                        this.password_input.handle_mouse_move(event, window, &theme);
+                                        this.password_input
+                                            .handle_mouse_down(event, window, &theme);
                                         cx.notify();
-                                    }
-                                }))
+                                    },
+                                ))
+                                .on_mouse_move(cx.listener(
+                                    |this, event: &MouseMoveEvent, window, cx| {
+                                        if this.password_input.is_dragging {
+                                            let theme = cx.global::<Theme>().clone();
+                                            this.password_input
+                                                .handle_mouse_move(event, window, &theme);
+                                            cx.notify();
+                                        }
+                                    },
+                                ))
                                 .on_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
                                     this.password_input.handle_mouse_up(event);
                                     cx.notify();

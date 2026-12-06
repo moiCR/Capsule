@@ -154,7 +154,7 @@ impl RenderOnce for Chip {
         if self.disabled {
             el = el.opacity(0.45).cursor_not_allowed();
         } else {
-            el = el.cursor_pointer().hover(move |s| s.bg(hover_bg));
+            el = el.cursor_pointer().hover_style(move |s| s.bg(hover_bg));
 
             if let Some(on_click) = self.on_click {
                 el = el.on_click(move |evt, window, app| {

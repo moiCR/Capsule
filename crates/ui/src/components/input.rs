@@ -445,12 +445,7 @@ impl InputState {
         char_col.min(self.chars.len())
     }
 
-    pub fn handle_mouse_down(
-        &mut self,
-        event: &MouseDownEvent,
-        window: &Window,
-        theme: &Theme,
-    ) {
+    pub fn handle_mouse_down(&mut self, event: &MouseDownEvent, window: &Window, theme: &Theme) {
         let left = px(self.tracker.left());
         let local_x = (event.position.x - left).max(px(0.0));
 
@@ -481,12 +476,7 @@ impl InputState {
         self.focused = true;
     }
 
-    pub fn handle_mouse_move(
-        &mut self,
-        event: &MouseMoveEvent,
-        window: &Window,
-        theme: &Theme,
-    ) {
+    pub fn handle_mouse_move(&mut self, event: &MouseMoveEvent, window: &Window, theme: &Theme) {
         if !self.is_dragging {
             return;
         }
@@ -978,8 +968,7 @@ impl RenderOnce for Input {
         } else if self.focused {
             self.focused_border_color.unwrap_or_else(|| theme.primary())
         } else {
-            self.border_color
-                .unwrap_or_else(|| theme.outline_variant())
+            self.border_color.unwrap_or_else(|| theme.outline_variant())
         };
 
         let mut container = div()
@@ -1292,7 +1281,7 @@ impl RenderOnce for Input {
                 .flex_shrink_0()
                 .rounded_full()
                 .bg(theme.surface().opacity(0.8))
-                .hover(|s| s.bg(theme.surface()))
+                .hover_style(|s| s.bg(theme.surface()))
                 .flex()
                 .items_center()
                 .justify_center()

@@ -261,7 +261,7 @@ impl RenderOnce for Button {
         if self.disabled {
             el = el.opacity(0.45).cursor_not_allowed();
         } else {
-            el = el.cursor_pointer().hover(move |s| s.bg(hover_bg));
+            el = el.cursor_pointer().hover_style(move |s| s.bg(hover_bg));
 
             if let Some(on_click) = self.on_click {
                 el = el.on_click(move |evt, window, app| {
@@ -374,18 +374,12 @@ impl RenderOnce for IconButton {
         let theme = cx.global::<Theme>();
 
         let (base_bg, hover_bg, icon_col) = if self.selected {
-            (
-                theme.primary(),
-                theme.primary_hover(),
-                theme.on_primary(),
-            )
+            (theme.primary(), theme.primary_hover(), theme.on_primary())
         } else {
             match self.variant {
-                ButtonVariant::Primary => (
-                    theme.primary(),
-                    theme.primary_hover(),
-                    theme.on_primary(),
-                ),
+                ButtonVariant::Primary => {
+                    (theme.primary(), theme.primary_hover(), theme.on_primary())
+                }
                 ButtonVariant::Secondary => (
                     theme.surface_container_high(),
                     theme.hover_layer(theme.surface_container_high()),
@@ -446,7 +440,7 @@ impl RenderOnce for IconButton {
         if self.disabled {
             el = el.opacity(0.45).cursor_not_allowed();
         } else {
-            el = el.cursor_pointer().hover(move |s| s.bg(hover_bg));
+            el = el.cursor_pointer().hover_style(move |s| s.bg(hover_bg));
 
             if let Some(on_click) = self.on_click {
                 el = el.on_click(move |evt, window, app| {

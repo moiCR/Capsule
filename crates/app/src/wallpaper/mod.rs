@@ -112,7 +112,7 @@ impl Wallpaper {
                     cx.background_executor()
                         .timer(Duration::from_millis(150))
                         .await;
-                    let _ = cx.update(|cx| {
+                    cx.update(|cx| {
                         if cx.has_global::<AppState>() {
                             if let Some(curr) =
                                 cx.global::<AppState>().wallpaper.get_current_wallpaper()

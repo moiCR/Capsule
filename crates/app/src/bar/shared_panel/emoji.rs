@@ -327,7 +327,7 @@ impl Render for EmojiModule {
                 } else {
                     gpui::transparent_black()
                 })
-                .hover(move |s| if is_active { s } else { s.bg(cat_hover_bg) })
+                .hover_style(move |s| if is_active { s } else { s.bg(cat_hover_bg) })
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.category = cat;
                     this.page = 0;
@@ -414,7 +414,9 @@ impl Render for EmojiModule {
                             } else {
                                 gpui::transparent_black()
                             })
-                            .hover(move |s| if !is_selected { s.bg(hover_cell_bg) } else { s })
+                            .hover_style(
+                                move |s| if !is_selected { s.bg(hover_cell_bg) } else { s },
+                            )
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.copy_emoji(&emoji_char, cx);
                             }))
@@ -454,7 +456,7 @@ impl Render for EmojiModule {
             .justify_center()
             .opacity(if current_page > 0 { 1.0 } else { 0.3 })
             .when(current_page > 0, |s| {
-                s.hover(move |s| s.bg(btn_hover_1))
+                s.hover_style(move |s| s.bg(btn_hover_1))
                     .on_click(cx.listener(|this, _, _, cx| {
                         if this.page > 0 {
                             this.page -= 1;
@@ -488,7 +490,7 @@ impl Render for EmojiModule {
                 0.3
             })
             .when(current_page + 1 < total_pages, |s| {
-                s.hover(move |s| s.bg(btn_hover_2))
+                s.hover_style(move |s| s.bg(btn_hover_2))
                     .on_click(cx.listener(|this, _, _, cx| {
                         let total_pages = this.total_pages();
                         if this.page + 1 < total_pages {

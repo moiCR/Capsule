@@ -180,7 +180,7 @@ impl CapsulePanel {
             let entity_weak = entity.downgrade();
             window.on_window_should_close(cx, move |_window, cx| {
                 if let Some(capsule) = entity_weak.upgrade() {
-                    let _ = capsule.update(cx, |capsule, cx| {
+                    capsule.update(cx, |capsule, cx| {
                         capsule.handle_module_event(
                             &crate::island::module::CapsuleModuleEvent::Close,
                             cx,
@@ -332,7 +332,7 @@ impl CapsulePanel {
                     .then(|| cx.global::<ShellState>().capsule.clone())
                     .flatten()
                 {
-                    let _ = capsule.update(cx, |capsule, cx| {
+                    capsule.update(cx, |capsule, cx| {
                         capsule.handle_module_event(
                             &crate::island::module::CapsuleModuleEvent::Close,
                             cx,
@@ -370,7 +370,7 @@ impl CapsulePanel {
                             .then(|| cx.global::<ShellState>().capsule.clone())
                             .flatten()
                         {
-                            let _ = capsule.update(cx, |capsule, cx| {
+                            capsule.update(cx, |capsule, cx| {
                                 capsule.handle_ipc_command(command, cx);
                                 capsule.sync_window(cx);
                             });
@@ -397,7 +397,7 @@ impl CapsulePanel {
                     .then(|| cx.global::<ShellState>().capsule.clone())
                     .flatten()
                 {
-                    let _ = capsule.update(cx, |capsule, cx| {
+                    capsule.update(cx, |capsule, cx| {
                         capsule.handle_ipc_command(island_command, cx);
                         capsule.sync_window(cx);
                     });
@@ -434,7 +434,7 @@ impl CapsulePanel {
             cx.spawn(async move |cx| {
                 loop {
                     services::wait_for_ipc_command().await;
-                    let _ = cx.update(|cx| {
+                    cx.update(|cx| {
                         while let Some(command) = services::pop_ipc_command() {
                             Self::handle_ipc_command(command, cx);
                         }
@@ -469,7 +469,7 @@ impl CapsulePanel {
                             Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
                             Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
                         }
-                        let _ = cx.update(|cx| {
+                        cx.update(|cx| {
                             Self::sync_shell_mode(cx);
                         });
                     }

@@ -201,7 +201,11 @@ impl Theme {
         tint(
             self.surface(),
             self.primary(),
-            if self.mode == ThemeMode::Light { 0.28 } else { 0.22 },
+            if self.mode == ThemeMode::Light {
+                0.28
+            } else {
+                0.22
+            },
         )
     }
 
@@ -241,7 +245,11 @@ impl Theme {
         tint(
             self.surface(),
             self.foreground(),
-            if self.mode == ThemeMode::Light { 0.04 } else { 0.07 },
+            if self.mode == ThemeMode::Light {
+                0.04
+            } else {
+                0.07
+            },
         )
     }
 
@@ -249,7 +257,11 @@ impl Theme {
         tint(
             self.surface(),
             self.foreground(),
-            if self.mode == ThemeMode::Light { 0.08 } else { 0.14 },
+            if self.mode == ThemeMode::Light {
+                0.08
+            } else {
+                0.14
+            },
         )
     }
 
@@ -257,7 +269,11 @@ impl Theme {
         tint(
             self.surface(),
             self.foreground_muted(),
-            if self.mode == ThemeMode::Light { 0.45 } else { 0.35 },
+            if self.mode == ThemeMode::Light {
+                0.45
+            } else {
+                0.35
+            },
         )
     }
 
@@ -265,7 +281,11 @@ impl Theme {
         tint(
             self.surface(),
             self.foreground_muted(),
-            if self.mode == ThemeMode::Light { 0.20 } else { 0.15 },
+            if self.mode == ThemeMode::Light {
+                0.20
+            } else {
+                0.15
+            },
         )
     }
 

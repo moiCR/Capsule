@@ -411,7 +411,7 @@ fn top_pill_card(
         .items_center()
         .gap(px(10.0))
         .cursor_pointer()
-        .hover(move |s| s.bg(card_hover_bg))
+        .hover_style(move |s| s.bg(card_hover_bg))
         .on_click(on_toggle)
         .child(
             div()
@@ -465,7 +465,7 @@ fn top_pill_card(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(move |s| s.bg(chevron_hover_bg))
+                .hover_style(move |s| s.bg(chevron_hover_bg))
                 .on_click(move |ev, window, cx| {
                     cx.stop_propagation();
                     on_open_subview(ev, window, cx);
@@ -518,7 +518,7 @@ fn quick_icon_tile(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
+        .hover_style(move |s| s.bg(hover_bg))
         .on_click(on_click)
         .child(svg().path(icon).size(px(20.0)).text_color(fg))
         .into_any_element()
@@ -582,7 +582,7 @@ fn slider_card(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover_style(move |s| s.bg(hover_bg))
                 .on_click(on_icon_click)
                 .child(svg().path(icon).size(px(20.0)).text_color(icon_color)),
         )
@@ -599,7 +599,7 @@ fn slider_card(
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover_style(move |s| s.bg(hover_bg))
                 .on_click(gear_fn)
                 .child(
                     svg()

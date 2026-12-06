@@ -99,7 +99,7 @@ impl SettingsView for SystemView {
                         gpui::transparent_black()
                     })
                     .transitions(|t| t.bg(millis(160).with_easing(ease_in_out)))
-                    .hover(|s| {
+                    .hover_style(|s| {
                         if !is_active {
                             s.bg(theme.surface_container_highest())
                         } else {

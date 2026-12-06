@@ -121,7 +121,7 @@ impl Sidebar {
                         FontWeight::MEDIUM
                     })
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
+                    .hover_style(move |s| s.bg(hover_bg))
                     .on_click(cx.listener(move |this, _, _window, cx| {
                         this.set_tab(tab, cx);
                     }))

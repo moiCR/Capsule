@@ -138,7 +138,7 @@ pub fn render(
         };
         music = music
             .cursor_pointer()
-            .hover(move |s| s.bg(hover))
+            .hover_style(move |s| s.bg(hover))
             .on_click(cx.listener(|this, _, _, _| this.toggle_playback()))
             .child(cover)
             .child(

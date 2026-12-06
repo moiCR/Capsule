@@ -65,7 +65,7 @@ pub(super) fn audio(
                         .border_color(millis(140).with_easing(ease_in_out))
                 })
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .hover_style(move |s| s.bg(hover))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.dispatch(Action::Sink(sink_name.clone()), cx);
                 }))

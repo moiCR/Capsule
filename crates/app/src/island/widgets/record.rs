@@ -128,7 +128,7 @@ fn controls(
                     })
                     .when(interactive && presentation.pending.is_none(), |s| {
                         s.cursor_pointer()
-                            .hover(move |s| s.bg(btn_hover))
+                            .hover_style(move |s| s.bg(btn_hover))
                             .on_click(cx.listener(|module, _, _, cx| module.primary_action(cx)))
                     })
                     .child(
@@ -155,7 +155,7 @@ fn controls(
                     })
                     .when(interactive && presentation.pending.is_none(), |s| {
                         s.cursor_pointer()
-                            .hover(move |s| s.bg(btn_hover))
+                            .hover_style(move |s| s.bg(btn_hover))
                             .on_click(cx.listener(|module, _, _, cx| module.stop(cx)))
                     })
                     .child(

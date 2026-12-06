@@ -178,7 +178,7 @@ impl RecordModule {
                         .gap(px(9.0))
                         .when(interactive, |s| {
                             s.cursor_pointer()
-                                .hover(move |s| s.bg(hover))
+                                .hover_style(move |s| s.bg(hover))
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
                                     cx.listener(|this, _, _window, cx| {
@@ -279,7 +279,7 @@ impl RecordModule {
                         .justify_center()
                         .when(interactive, |s| {
                             s.cursor_pointer()
-                                .hover(move |s| s.bg(hover))
+                                .hover_style(move |s| s.bg(hover))
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
                                     cx.listener(move |this, _, _window, cx| {
@@ -320,7 +320,7 @@ impl RecordModule {
                         .justify_center()
                         .when(interactive, |s| {
                             s.cursor_pointer()
-                                .hover(move |s| s.bg(stop_hover))
+                                .hover_style(move |s| s.bg(stop_hover))
                                 .on_mouse_down(
                                     gpui::MouseButton::Left,
                                     cx.listener(|this, _, _window, cx| {

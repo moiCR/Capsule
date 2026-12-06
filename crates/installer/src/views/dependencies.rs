@@ -142,13 +142,7 @@ pub fn render_dependencies(
                         .min_h_0()
                         .overflow_y_scroll()
                         .p(px(2.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap(px(8.0))
-                                .children(dep_rows),
-                        ),
+                        .child(div().flex().flex_col().gap(px(8.0)).children(dep_rows)),
                 )
                 .when_some(app.error_message.as_ref(), |this, err| {
                     this.child(
@@ -164,71 +158,65 @@ pub fn render_dependencies(
                     )
                 })
                 // Status banner / quick action
-                .child(
-                    if missing_count > 0 {
-                        div()
-                            .p(px(12.0))
-                            .rounded(px(12.0))
-                            .bg(theme.primary().opacity(0.10))
-                            .border_1()
-                            .border_color(theme.primary().opacity(0.30))
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(8.0))
-                                    .child(
-                                        div()
-                                            .text_size(px(12.0))
-                                            .font_weight(gpui::FontWeight::MEDIUM)
-                                            .text_color(theme.foreground())
-                                            .child(format!(
-                                                "{} packages can be installed automatically via {}",
-                                                missing_count, manager_name
-                                            )),
-                                    ),
-                            )
-                            .child(
-                                style::primary_button(
-                                    "install-deps-btn",
-                                    "Install Dependencies".to_string(),
-                                    true,
-                                    &theme,
-                                )
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    if this.request_auth_or_proceed(PendingAction::InstallDeps) {
-                                        this.start_deps_installation(cx);
-                                    }
-                                })),
-                            )
-                    } else {
-                        div()
-                            .p(px(12.0))
-                            .rounded(px(12.0))
-                            .bg(theme.green().opacity(0.10))
-                            .border_1()
-                            .border_color(theme.green().opacity(0.30))
-                            .flex()
-                            .items_center()
-                            .gap(px(8.0))
-                            .child(
-                                svg()
-                                    .path("check.svg")
-                                    .size(px(16.0))
-                                    .text_color(theme.green()),
-                            )
-                            .child(
+                .child(if missing_count > 0 {
+                    div()
+                        .p(px(12.0))
+                        .rounded(px(12.0))
+                        .bg(theme.primary().opacity(0.10))
+                        .border_1()
+                        .border_color(theme.primary().opacity(0.30))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div().flex().items_center().gap(px(8.0)).child(
                                 div()
                                     .text_size(px(12.0))
                                     .font_weight(gpui::FontWeight::MEDIUM)
-                                    .text_color(theme.green())
-                                    .child("All required system dependencies are installed and ready!"),
+                                    .text_color(theme.foreground())
+                                    .child(format!(
+                                        "{} packages can be installed automatically via {}",
+                                        missing_count, manager_name
+                                    )),
+                            ),
+                        )
+                        .child(
+                            style::primary_button(
+                                "install-deps-btn",
+                                "Install Dependencies".to_string(),
+                                true,
+                                &theme,
                             )
-                    },
-                ),
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.request_auth_or_proceed(PendingAction::InstallDeps) {
+                                    this.start_deps_installation(cx);
+                                }
+                            })),
+                        )
+                } else {
+                    div()
+                        .p(px(12.0))
+                        .rounded(px(12.0))
+                        .bg(theme.green().opacity(0.10))
+                        .border_1()
+                        .border_color(theme.green().opacity(0.30))
+                        .flex()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            svg()
+                                .path("check.svg")
+                                .size(px(16.0))
+                                .text_color(theme.green()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .text_color(theme.green())
+                                .child("All required system dependencies are installed and ready!"),
+                        )
+                }),
         )
         // Footer navigation
         .child(
@@ -240,11 +228,12 @@ pub fn render_dependencies(
                 .border_t_1()
                 .border_color(theme.outline_variant().opacity(0.30))
                 .child(
-                    style::secondary_button("deps-back-btn", "Back".to_string(), &theme)
-                        .on_click(cx.listener(|this, _, _, cx| {
+                    style::secondary_button("deps-back-btn", "Back".to_string(), &theme).on_click(
+                        cx.listener(|this, _, _, cx| {
                             this.step = Step::Welcome;
                             cx.notify();
-                        })),
+                        }),
+                    ),
                 )
                 .child(
                     style::primary_button(

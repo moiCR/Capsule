@@ -118,9 +118,24 @@ pub fn render_installing(
                                         .flex()
                                         .items_center()
                                         .gap(px(6.0))
-                                        .child(div().size(px(8.0)).rounded_full().bg(theme.red().opacity(0.70)))
-                                        .child(div().size(px(8.0)).rounded_full().bg(theme.yellow().opacity(0.70)))
-                                        .child(div().size(px(8.0)).rounded_full().bg(theme.green().opacity(0.70))),
+                                        .child(
+                                            div()
+                                                .size(px(8.0))
+                                                .rounded_full()
+                                                .bg(theme.red().opacity(0.70)),
+                                        )
+                                        .child(
+                                            div()
+                                                .size(px(8.0))
+                                                .rounded_full()
+                                                .bg(theme.yellow().opacity(0.70)),
+                                        )
+                                        .child(
+                                            div()
+                                                .size(px(8.0))
+                                                .rounded_full()
+                                                .bg(theme.green().opacity(0.70)),
+                                        ),
                                 )
                                 .child(
                                     div()

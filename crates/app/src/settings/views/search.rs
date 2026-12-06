@@ -739,7 +739,7 @@ pub fn render_search_results(query: &str, theme: &Theme, cx: &mut Context<Settin
                     .bg(theme.surface_container_high())
                     .border_1()
                     .border_color(style::border(theme))
-                    .hover(|s| s.bg(style::hover(theme)).border_color(theme.accent()))
+                    .hover_style(|s| s.bg(style::hover(theme)).border_color(theme.accent()))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.set_tab(tab, cx);

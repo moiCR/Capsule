@@ -213,7 +213,7 @@ impl CalendarModule {
                 });
                 if updated.is_err() || !keep_running {
                     if let Some(handle) = this.upgrade() {
-                        let _ = handle.update(cx, |module, _| {
+                        handle.update(cx, |module, _| {
                             module.anim_task = None;
                         });
                     }
@@ -343,7 +343,7 @@ impl CalendarModule {
                             .items_center()
                             .gap(px(5.0))
                             .cursor_pointer()
-                            .hover(move |s| s.bg(hover_bg))
+                            .hover_style(move |s| s.bg(hover_bg))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.close_note_subview(cx);
                             }))
@@ -379,7 +379,7 @@ impl CalendarModule {
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .hover(move |s| s.bg(theme.red().opacity(0.18)))
+                        .hover_style(move |s| s.bg(theme.red().opacity(0.18)))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.delete_current_note(cx);
                         }))
@@ -399,18 +399,22 @@ impl CalendarModule {
                 .padding(px(4.0))
                 .font_size(px(15.0))
                 .line_height(px(26.0))
-                .on_mouse_down(cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                    let theme = cx.global::<Theme>().clone();
-                    this.note_state.handle_mouse_down(event, window, &theme);
-                    cx.notify();
-                }))
-                .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
-                    if this.note_state.is_dragging {
+                .on_mouse_down(
+                    cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
                         let theme = cx.global::<Theme>().clone();
-                        this.note_state.handle_mouse_move(event, window, &theme);
+                        this.note_state.handle_mouse_down(event, window, &theme);
                         cx.notify();
-                    }
-                }))
+                    }),
+                )
+                .on_mouse_move(
+                    cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                        if this.note_state.is_dragging {
+                            let theme = cx.global::<Theme>().clone();
+                            this.note_state.handle_mouse_move(event, window, &theme);
+                            cx.notify();
+                        }
+                    }),
+                )
                 .on_mouse_up(cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
                     this.note_state.handle_mouse_up(event);
                     cx.notify();
@@ -654,7 +658,7 @@ impl Render for CalendarModule {
                                     .justify_center()
                                     .rounded(px(6.0))
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(hover_bg))
+                                    .hover_style(move |s| s.bg(hover_bg))
                                     .child(
                                         svg()
                                             .path("close.svg")
@@ -704,7 +708,7 @@ impl Render for CalendarModule {
                                 .bg(style::surface(&theme).opacity(0.85))
                                 .border_1()
                                 .border_color(style::border(&theme).opacity(0.16))
-                                .hover(move |s| s.bg(hover_bg))
+                                .hover_style(move |s| s.bg(hover_bg))
                                 .cursor_pointer()
                                 .flex()
                                 .items_center()
@@ -798,7 +802,7 @@ impl Render for CalendarModule {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(move |s| s.bg(clear_btn_hover))
+                            .hover_style(move |s| s.bg(clear_btn_hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.dismiss_all_notifications(cx);
                             }))
@@ -838,8 +842,12 @@ impl Render for CalendarModule {
                 let is_current_month = cell_date.month() == month && cell_date.year() == year;
                 let is_today = cell_date == today;
 
-                let cell_key =
-                    format!("{}-{:02}-{:02}", cell_date.year(), cell_date.month(), cell_date.day());
+                let cell_key = format!(
+                    "{}-{:02}-{:02}",
+                    cell_date.year(),
+                    cell_date.month(),
+                    cell_date.day()
+                );
                 let has_note = if let Some(state) = app_state {
                     state.calendar_notes.has_note(&cell_key)
                 } else {
@@ -868,16 +876,11 @@ impl Render for CalendarModule {
                     );
 
                 if has_note {
-                    cell = cell.child(
-                        div()
-                            .size(px(4.0))
-                            .rounded_full()
-                            .bg(if is_today {
-                                theme.on_accent()
-                            } else {
-                                theme.accent()
-                            }),
-                    );
+                    cell = cell.child(div().size(px(4.0)).rounded_full().bg(if is_today {
+                        theme.on_accent()
+                    } else {
+                        theme.accent()
+                    }));
                 } else {
                     cell = cell.child(div().size(px(4.0)));
                 }
@@ -891,11 +894,11 @@ impl Render for CalendarModule {
                     cell = cell
                         .font_weight(gpui::FontWeight::MEDIUM)
                         .text_color(theme.foreground())
-                        .hover(move |s| s.bg(hover_bg));
+                        .hover_style(move |s| s.bg(hover_bg));
                 } else {
                     cell = cell
                         .text_color(theme.foreground_muted().opacity(0.38))
-                        .hover(move |s| s.bg(hover_bg));
+                        .hover_style(move |s| s.bg(hover_bg));
                 }
 
                 row = row.child(cell);
@@ -954,7 +957,7 @@ impl Render for CalendarModule {
                                     .justify_center()
                                     .rounded(px(6.0))
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(hover_bg))
+                                    .hover_style(move |s| s.bg(hover_bg))
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         if let Some(state) = cx.try_global::<AppState>() {
                                             state.calendar.prev_month();
@@ -977,7 +980,7 @@ impl Render for CalendarModule {
                                     .justify_center()
                                     .rounded(px(6.0))
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(hover_bg))
+                                    .hover_style(move |s| s.bg(hover_bg))
                                     .on_click(cx.listener(|_, _, _, cx| {
                                         if let Some(state) = cx.try_global::<AppState>() {
                                             state.calendar.next_month();

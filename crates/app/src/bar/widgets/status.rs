@@ -81,7 +81,7 @@ pub fn render(
         .px(px(10.0))
         .rounded_full()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
+        .hover_style(move |s| s.bg(hover_bg))
         .on_mouse_down(
             gpui::MouseButton::Left,
             cx.listener(move |bar, event: &gpui::MouseDownEvent, window, cx| {

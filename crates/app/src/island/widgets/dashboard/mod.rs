@@ -129,7 +129,7 @@ pub(crate) fn button(
         .border_color(border_color)
         .cursor_pointer()
         .transitions(|t| t.bg(duration.with_easing(ease_in_out)))
-        .hover(move |s| s.bg(hover_bg))
+        .hover_style(move |s| s.bg(hover_bg))
         .on_click(cx.listener(move |this, _, _, cx| this.dispatch(action.clone(), cx)))
         .child(
             svg()
@@ -179,7 +179,7 @@ pub(crate) fn icon_action(
         .transitions(|t| t.bg(millis(120).with_easing(ease_in_out)))
         .when(enabled, |s| {
             s.cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .hover_style(move |s| s.bg(hover))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.dispatch(action.clone(), cx);

@@ -121,8 +121,8 @@ pub fn render_lockscreen_media_player(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .hover(move |s| s.bg(btn_hover_prev))
-                        .active(|s| s.opacity(0.6))
+                        .hover_style(move |s| s.bg(btn_hover_prev))
+                        .active_style(|s| s.opacity(0.6))
                         .cursor_pointer()
                         .on_click(cx.listener(move |_, _, _, cx| {
                             let b = bus_prev.clone();
@@ -145,8 +145,8 @@ pub fn render_lockscreen_media_player(
                         .h(px(38.0))
                         .rounded_full()
                         .bg(theme.primary_container())
-                        .hover(move |s| s.bg(play_hover))
-                        .active(|s| s.opacity(0.7))
+                        .hover_style(move |s| s.bg(play_hover))
+                        .active_style(|s| s.opacity(0.7))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -174,8 +174,8 @@ pub fn render_lockscreen_media_player(
                         .flex()
                         .items_center()
                         .justify_center()
-                        .hover(move |s| s.bg(btn_hover_next))
-                        .active(|s| s.opacity(0.6))
+                        .hover_style(move |s| s.bg(btn_hover_next))
+                        .active_style(|s| s.opacity(0.6))
                         .cursor_pointer()
                         .on_click(cx.listener(move |_, _, _, cx| {
                             let b = bus_next.clone();

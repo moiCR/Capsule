@@ -818,7 +818,7 @@ impl SettingsView for IslandView {
                             .py(px(6.0))
                             .rounded_full()
                             .bg(style::surface(&theme))
-                            .hover(|s| s.bg(style::hover(&theme)))
+                            .hover_style(|s| s.bg(style::hover(&theme)))
                             .text_size(px(13.0))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(theme.foreground())

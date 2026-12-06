@@ -295,7 +295,7 @@ impl SettingsView for MediaView {
                             theme.outline_variant().opacity(0.35)
                         })
                         .cursor_pointer()
-                        .hover(|s| s.bg(theme.surface_container_highest()))
+                        .hover_style(|s| s.bg(theme.surface_container_highest()))
                         .on_click(cx.listener(move |_this, _, _, cx| {
                             let target = sink_name.clone();
                             if cx.has_global::<AppState>() {
@@ -383,7 +383,7 @@ impl SettingsView for MediaView {
                             theme.outline_variant().opacity(0.35)
                         })
                         .cursor_pointer()
-                        .hover(|s| s.bg(theme.surface_container_highest()))
+                        .hover_style(|s| s.bg(theme.surface_container_highest()))
                         .on_click(cx.listener(move |_this, _, _, cx| {
                             let target = source_name.clone();
                             if cx.has_global::<AppState>() {
@@ -535,7 +535,7 @@ impl SettingsView for MediaView {
                                     .cursor_pointer()
                                     .p(px(6.0))
                                     .rounded(px(6.0))
-                                    .hover(|s| s.bg(style::hover(&theme)))
+                                    .hover_style(|s| s.bg(style::hover(&theme)))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(media) = this.view_as_mut::<MediaView>() {
                                             media.show_output_devices = !media.show_output_devices;
@@ -606,7 +606,7 @@ impl SettingsView for MediaView {
                                     .cursor_pointer()
                                     .p(px(6.0))
                                     .rounded(px(6.0))
-                                    .hover(|s| s.bg(style::hover(&theme)))
+                                    .hover_style(|s| s.bg(style::hover(&theme)))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(media) = this.view_as_mut::<MediaView>() {
                                             media.show_input_devices = !media.show_input_devices;
@@ -694,7 +694,7 @@ impl SettingsView for MediaView {
                                     .cursor_pointer()
                                     .p(px(6.0))
                                     .rounded(px(6.0))
-                                    .hover(|s| s.bg(style::hover(&theme)))
+                                    .hover_style(|s| s.bg(style::hover(&theme)))
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         if let Some(media) = this.view_as_mut::<MediaView>() {
                                             media.is_adding_player = !media.is_adding_player;

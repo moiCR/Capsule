@@ -138,7 +138,7 @@ fn card(
         } else {
             theme.outline_variant().opacity(0.35)
         })
-        .hover(move |s| s.bg(theme.surface_container_highest()))
+        .hover_style(move |s| s.bg(theme.surface_container_highest()))
         .cursor_grab()
         .on_hover(cx.listener(move |module, &hovered, _, cx| {
             if hovered && module.mouse_moved {

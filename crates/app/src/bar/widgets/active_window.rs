@@ -39,7 +39,10 @@ pub fn render(theme: &Theme, cx: &mut Context<Bar>) -> AnyElement {
     };
 
     let display_title = if window_title.chars().count() > max_len {
-        let truncated: String = window_title.chars().take(max_len.saturating_sub(1)).collect();
+        let truncated: String = window_title
+            .chars()
+            .take(max_len.saturating_sub(1))
+            .collect();
         format!("{truncated}…")
     } else {
         window_title

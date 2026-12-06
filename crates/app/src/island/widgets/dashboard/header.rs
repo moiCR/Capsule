@@ -28,7 +28,7 @@ pub fn render(
             .whitespace_nowrap()
             .text_ellipsis()
             .cursor_pointer()
-            .hover(|s| s.text_color(theme.foreground()))
+            .hover_style(|s| s.text_color(theme.foreground()))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.dispatch(Action::Satellite(SatelliteId::Calendar), cx)
             }))
@@ -69,7 +69,7 @@ pub fn render(
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .hover(|s| s.bg(style::hover(theme)))
+            .hover_style(|s| s.bg(style::hover(theme)))
             .on_click(cx.listener(|this, _, _, cx| this.dispatch(Action::Settings, cx)))
             .child(
                 svg()

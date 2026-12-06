@@ -488,13 +488,11 @@ impl TextAreaState {
             letter_spacing: None,
         };
 
-        let byte_idx = if let Ok(shaped) = window.text_system().shape_text(
-            line_str.clone(),
-            self.font_size,
-            &[run],
-            None,
-            None,
-        ) {
+        let byte_idx = if let Ok(shaped) =
+            window
+                .text_system()
+                .shape_text(line_str.clone(), self.font_size, &[run], None, None)
+        {
             match shaped.closest_byte_index_for_pixel_point(
                 point(local_x.max(px(0.0)), px(0.0)),
                 self.line_height,
@@ -510,12 +508,7 @@ impl TextAreaState {
         (line.start_char_idx + char_col).min(self.chars.len())
     }
 
-    pub fn handle_mouse_down(
-        &mut self,
-        event: &MouseDownEvent,
-        window: &Window,
-        theme: &Theme,
-    ) {
+    pub fn handle_mouse_down(&mut self, event: &MouseDownEvent, window: &Window, theme: &Theme) {
         let left = px(self.tracker.left());
         let top = px(self.tracker.top());
         let local_x = (event.position.x - left - px(self.padding_left)).max(px(0.0));
@@ -548,12 +541,7 @@ impl TextAreaState {
         self.focused = true;
     }
 
-    pub fn handle_mouse_move(
-        &mut self,
-        event: &MouseMoveEvent,
-        window: &Window,
-        theme: &Theme,
-    ) {
+    pub fn handle_mouse_move(&mut self, event: &MouseMoveEvent, window: &Window, theme: &Theme) {
         if !self.is_dragging {
             return;
         }
@@ -1113,7 +1101,10 @@ mod tests {
         assert_eq!(state.lines().len(), 3);
 
         state.select_all();
-        assert_eq!(state.selected_text(), Some("First Line\nSecond Line\nThird Line".to_string()));
+        assert_eq!(
+            state.selected_text(),
+            Some("First Line\nSecond Line\nThird Line".to_string())
+        );
 
         state.delete_selection();
         assert_eq!(state.text(), "");

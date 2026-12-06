@@ -28,8 +28,8 @@ pub fn render_power_menu(theme: &Theme) -> impl Element {
                 .bg(theme.surface_container_high().opacity(0.85))
                 .border_1()
                 .border_color(theme.outline_variant().opacity(0.4))
-                .hover(move |s| s.bg(btn_hover_suspend))
-                .active(|s| s.opacity(0.6))
+                .hover_style(move |s| s.bg(btn_hover_suspend))
+                .active_style(|s| s.opacity(0.6))
                 .cursor_pointer()
                 .on_click(|_, _, _| {
                     let _ = std::process::Command::new("systemctl")
@@ -55,8 +55,8 @@ pub fn render_power_menu(theme: &Theme) -> impl Element {
                 .bg(theme.surface_container_high().opacity(0.85))
                 .border_1()
                 .border_color(theme.outline_variant().opacity(0.4))
-                .hover(move |s| s.bg(btn_hover_reboot))
-                .active(|s| s.opacity(0.6))
+                .hover_style(move |s| s.bg(btn_hover_reboot))
+                .active_style(|s| s.opacity(0.6))
                 .cursor_pointer()
                 .on_click(|_, _, _| {
                     let _ = std::process::Command::new("systemctl")
@@ -82,11 +82,8 @@ pub fn render_power_menu(theme: &Theme) -> impl Element {
                 .bg(theme.surface_container_high().opacity(0.85))
                 .border_1()
                 .border_color(theme.outline_variant().opacity(0.4))
-                .hover(move |s| {
-                    s.bg(shutdown_hover_bg)
-                        .border_color(shutdown_hover_border)
-                })
-                .active(|s| s.opacity(0.6))
+                .hover_style(move |s| s.bg(shutdown_hover_bg).border_color(shutdown_hover_border))
+                .active_style(|s| s.opacity(0.6))
                 .cursor_pointer()
                 .on_click(|_, _, _| {
                     let _ = std::process::Command::new("systemctl")

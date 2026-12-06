@@ -52,7 +52,7 @@ fn connectivity(
         .items_center()
         .gap(px(10.0))
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .hover_style(move |s| s.bg(hover))
         .on_click(cx.listener(move |this, _, _, cx| this.dispatch(open.clone(), cx)))
         .child(
             div()
@@ -246,7 +246,7 @@ fn slider(
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(move |s| s.bg(hover))
+                            .hover_style(move |s| s.bg(hover))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.dispatch(Action::Satellite(View::Audio), cx)
                             }))
@@ -427,7 +427,7 @@ pub fn render(
                         .justify_center()
                         .rounded_full()
                         .cursor_pointer()
-                        .hover(move |s| s.bg(hover))
+                        .hover_style(move |s| s.bg(hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.dispatch(
                                 Action::Satellite(View::Tray {

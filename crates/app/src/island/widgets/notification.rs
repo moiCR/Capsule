@@ -1,8 +1,6 @@
 use super::style;
 use crate::island::module::{CapsuleModuleEvent, notification::NotificationModule};
-use gpui::{
-    AnyElement, ColorExt, Context, FontWeight, IntoElement, div, img, prelude::*, px, svg,
-};
+use gpui::{AnyElement, ColorExt, Context, FontWeight, IntoElement, div, img, prelude::*, px, svg};
 use services::{NotificationItem, NotificationStore};
 use std::path::PathBuf;
 use ui::components::{

@@ -52,7 +52,7 @@ fn control(
         .opacity(if enabled { 1.0 } else { 0.3 })
         .when(enabled, |s| {
             s.cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .hover_style(move |s| s.bg(hover))
                 .on_click(cx.listener(move |module, _, _, cx| {
                     if let Some(direction) = direction {
                         module.step(direction, cx);
@@ -292,7 +292,7 @@ pub(crate) fn render(
                     })
                     .opacity(props.opacity)
                     .cursor_pointer()
-                    .hover(move |s| s.opacity(1.0))
+                    .hover_style(move |s| s.opacity(1.0))
                     .on_click(cx.listener(move |module, _, _, cx| module.choose(index, cx)))
                     .child(preview)
                     .when(applied, |s| {

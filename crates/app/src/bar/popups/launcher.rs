@@ -237,7 +237,9 @@ impl BarLauncher {
         if let Err(e) = app.launch() {
             services::log_error!("BarLauncher", "Failed to launch application: {:?}", e);
             self.launch_error = Some(if cx.has_global::<AppState>() {
-                cx.global::<AppState>().language.get("launcher.launch_failed")
+                cx.global::<AppState>()
+                    .language
+                    .get("launcher.launch_failed")
             } else {
                 "Error al abrir la aplicación".to_string()
             });
@@ -345,7 +347,7 @@ impl BarLauncher {
             .border_color(border_color)
             .cursor_pointer()
             .transitions(|t| t.bg(duration.with_easing(gpui::ease_in_out)))
-            .hover(move |s| s.bg(hover_bg))
+            .hover_style(move |s| s.bg(hover_bg))
             .on_hover(cx.listener(|this, &hovered, _, cx| {
                 if hovered && this.mouse_moved {
                     this.select(0, cx);
@@ -442,7 +444,7 @@ impl BarLauncher {
             .border_color(border_color)
             .cursor_pointer()
             .transitions(|t| t.bg(duration.with_easing(gpui::ease_in_out)))
-            .hover(move |s| s.bg(hover_bg))
+            .hover_style(move |s| s.bg(hover_bg))
             .on_hover(cx.listener(move |this, &hovered, _, cx| {
                 if hovered && this.mouse_moved {
                     this.select(index, cx);
@@ -596,7 +598,9 @@ impl Render for BarLauncher {
                     let index = row_index * COLUMNS + col;
                     if index >= count {
                         row = row.child(div().flex_1().min_w_0());
-                    } else if index == 0 && let Some(result) = &self.calculator {
+                    } else if index == 0
+                        && let Some(result) = &self.calculator
+                    {
                         row = row.child(self.render_calculator_tile(
                             result,
                             self.selected == index,

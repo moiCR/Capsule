@@ -20,6 +20,6 @@ chrono.workspace = true
 libc = "0.2"
 dirs.workspace = true
 image = "0.25"
-ashpd = { version = "0.13", default-features = false, features = ["async-io"] }
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "file_chooser"] }
 url = "2"
 futures-util.workspace = true

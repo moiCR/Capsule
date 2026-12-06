@@ -3,8 +3,8 @@ use std::time::Duration;
 
 use gpui::prelude::*;
 use gpui::{
-    App, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Pixels, Render, Size,
-    Task, Window, div, img, px, svg,
+    App, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Pixels, Render, Size, Task,
+    Window, div, img, px, svg,
 };
 use services::NotificationStore;
 use ui::theme::Theme;
@@ -174,7 +174,7 @@ impl Render for NotificationPopupModule {
                     .justify_center()
                     .rounded(px(6.0))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover_icon))
+                    .hover_style(move |s| s.bg(hover_icon))
                     .child(
                         svg()
                             .path("close.svg")
@@ -247,7 +247,7 @@ impl Render for NotificationPopupModule {
                         .bg(theme.primary_container())
                         .border_1()
                         .border_color(theme.primary_container())
-                        .hover(move |s| s.bg(chip_hover))
+                        .hover_style(move |s| s.bg(chip_hover))
                         .cursor_pointer()
                         .flex()
                         .items_center()

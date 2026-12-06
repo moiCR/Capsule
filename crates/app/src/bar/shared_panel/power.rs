@@ -215,7 +215,7 @@ impl Render for PowerModule {
                     theme.outline_variant()
                 })
                 .cursor_pointer()
-                .hover(move |s| s.bg(btn_hover_bg));
+                .hover_style(move |s| s.bg(btn_hover_bg));
 
             if progress > 0.0 {
                 btn = btn.child(

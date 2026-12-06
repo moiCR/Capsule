@@ -72,7 +72,7 @@ pub fn render_compositor(
                 .justify_between()
                 .gap(px(12.0))
                 .transitions(|t| t.bg(gpui::millis(150)))
-                .hover(|s| s.bg(theme.surface_container_highest()))
+                .hover_style(|s| s.bg(theme.surface_container_highest()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.selected_compositor = comp;
                     this.error_message = None;
@@ -96,15 +96,13 @@ pub fn render_compositor(
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .child(
-                                    svg().path(icon_path).size(px(20.0)).text_color(
-                                        if is_selected {
-                                            theme.primary()
-                                        } else {
-                                            theme.foreground_muted()
-                                        },
-                                    ),
-                                ),
+                                .child(svg().path(icon_path).size(px(20.0)).text_color(
+                                    if is_selected {
+                                        theme.primary()
+                                    } else {
+                                        theme.foreground_muted()
+                                    },
+                                )),
                         )
                         .child(
                             div()

@@ -2,8 +2,8 @@ use crate::theme::Theme;
 use crate::tracker::DimensionTracker;
 use gpui::{
     App, Bounds, ElementId, InteractiveElement, IntoElement, MouseButton, MouseDownEvent,
-    MouseUpEvent, ParentElement, RenderOnce, SharedString, Styled, Window, canvas, div, fill, point,
-    px, size, svg,
+    MouseUpEvent, PaintQuad, ParentElement, RenderOnce, SharedString, Styled, Window, canvas, div,
+    point, px, size, svg,
 };
 
 pub type MouseDownListener = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App) + 'static>;
@@ -183,9 +183,7 @@ impl RenderOnce for Slider {
             .unwrap_or_else(|| theme.surface_container_highest());
         let active_color = self.active_color.unwrap_or_else(|| theme.primary());
         let thumb_color = self.thumb_color.unwrap_or(active_color);
-        let halo_color = self
-            .halo_color
-            .unwrap_or_else(|| theme.surface_container());
+        let halo_color = self.halo_color.unwrap_or_else(|| theme.surface_container());
         let fraction = self.fraction;
         let tracker = self.tracker.clone();
         let variant = self.variant;
@@ -257,7 +255,11 @@ impl RenderOnce for Slider {
                         origin: point(bounds.origin.x, track_y),
                         size: size(bounds.size.width, track_h),
                     };
-                    window.paint_quad(fill(track_bounds, track_color).corner_radii(track_r));
+                    window.paint_quad(
+                        PaintQuad::new(track_bounds)
+                            .background(track_color)
+                            .corner_radii(track_r),
+                    );
 
                     // Active track (from left to center_x)
                     let active_w = (center_x - bounds.origin.x).max(px(0.0));
@@ -266,7 +268,11 @@ impl RenderOnce for Slider {
                             origin: point(bounds.origin.x, track_y),
                             size: size(active_w, track_h),
                         };
-                        window.paint_quad(fill(active_bounds, active_color).corner_radii(track_r));
+                        window.paint_quad(
+                            PaintQuad::new(active_bounds)
+                                .background(active_color)
+                                .corner_radii(track_r),
+                        );
                     }
 
                     // Halo cutout ring around thumb
@@ -276,20 +282,32 @@ impl RenderOnce for Slider {
                         origin: point(center_x - halo_r, center_y - halo_r),
                         size: size(halo_d, halo_d),
                     };
-                    window.paint_quad(fill(halo_bounds, halo_color).corner_radii(halo_r));
+                    window.paint_quad(
+                        PaintQuad::new(halo_bounds)
+                            .background(halo_color)
+                            .corner_radii(halo_r),
+                    );
 
                     // Thumb knob ("la bolita")
                     let thumb_bounds = Bounds {
                         origin: point(center_x - thumb_r, center_y - thumb_r),
                         size: size(thumb_d, thumb_d),
                     };
-                    window.paint_quad(fill(thumb_bounds, thumb_color).corner_radii(thumb_r));
+                    window.paint_quad(
+                        PaintQuad::new(thumb_bounds)
+                            .background(thumb_color)
+                            .corner_radii(thumb_r),
+                    );
                 }
                 SliderVariant::Filled => {
                     let corner_radius = inner.size.height / 2.0;
 
                     // Background track
-                    window.paint_quad(fill(bounds, track_color).corner_radii(corner_radius));
+                    window.paint_quad(
+                        PaintQuad::new(bounds)
+                            .background(track_color)
+                            .corner_radii(corner_radius),
+                    );
 
                     // Active filled portion
                     let width = inner.size.width * fraction;
@@ -305,7 +323,9 @@ impl RenderOnce for Slider {
                             }),
                             |window| {
                                 window.paint_quad(
-                                    fill(inner, active_color).corner_radii(corner_radius),
+                                    PaintQuad::new(inner)
+                                        .background(active_color)
+                                        .corner_radii(corner_radius),
                                 );
                             },
                         );

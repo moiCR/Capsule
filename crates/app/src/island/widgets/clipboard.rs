@@ -52,7 +52,7 @@ fn action(
         .opacity(if enabled { 1.0 } else { 0.3 })
         .when(enabled, |s| {
             s.cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .hover_style(move |s| s.bg(hover))
                 .on_click(cx.listener(move |module, _, _, cx| {
                     cx.stop_propagation();
                     match action {
@@ -158,7 +158,7 @@ pub(crate) fn render(
                 .rounded_full()
                 .bg(theme.surface_container_high())
                 .cursor_pointer()
-                .hover(move |s| s.bg(theme.surface_container_highest()))
+                .hover_style(move |s| s.bg(theme.surface_container_highest()))
                 .on_click(cx.listener(|_, _, _, cx| cx.emit(CapsuleModuleEvent::Close)))
                 .child(
                     svg()
@@ -434,7 +434,7 @@ pub(crate) fn render(
                     .transitions(|t| t.bg(duration.with_easing(ease_in_out)))
                     .when(!module.busy, |s| {
                         s.cursor_pointer()
-                            .hover(move |s| s.bg(theme.surface_container_highest()))
+                            .hover_style(move |s| s.bg(theme.surface_container_highest()))
                             .on_mouse_move(
                                 cx.listener(move |module, _, _, cx| {
                                     module.select(index, false, cx)

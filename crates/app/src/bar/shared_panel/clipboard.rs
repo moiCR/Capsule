@@ -379,7 +379,7 @@ impl Render for ClipboardModule {
             .flex()
             .items_center()
             .justify_center()
-            .hover(move |s| s.bg(clear_hover))
+            .hover_style(move |s| s.bg(clear_hover))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.clear_history(cx);
             }))
@@ -399,7 +399,7 @@ impl Render for ClipboardModule {
             .flex()
             .items_center()
             .justify_center()
-            .hover(move |s| s.bg(close_hover))
+            .hover_style(move |s| s.bg(close_hover))
             .on_click(cx.listener(|_, _, _, cx| {
                 cx.emit(SharedPanelEvent::Close);
             }))
@@ -467,7 +467,7 @@ impl Render for ClipboardModule {
             } else {
                 theme.foreground_muted()
             })
-            .hover(move |s| if is_history { s } else { s.bg(tab_hover_1) })
+            .hover_style(move |s| if is_history { s } else { s.bg(tab_hover_1) })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.tab = ClipboardTab::History;
                 this.selected = 0;
@@ -508,7 +508,7 @@ impl Render for ClipboardModule {
             } else {
                 theme.foreground_muted()
             })
-            .hover(move |s| if !is_history { s } else { s.bg(tab_hover_2) })
+            .hover_style(move |s| if !is_history { s } else { s.bg(tab_hover_2) })
             .on_click(cx.listener(|this, _, _, cx| {
                 this.tab = ClipboardTab::Snippets;
                 this.selected = 0;
@@ -704,7 +704,7 @@ impl Render for ClipboardModule {
                                                 .items_center()
                                                 .justify_center()
                                                 .cursor_pointer()
-                                                .hover(move |s| s.bg(del_hover))
+                                                .hover_style(move |s| s.bg(del_hover))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     cx.stop_propagation();
                                                     this.remove_item(&item_id, cx);
@@ -789,7 +789,7 @@ impl Render for ClipboardModule {
                                                         .items_center()
                                                         .justify_center()
                                                         .cursor_pointer()
-                                                        .hover(move |s| s.bg(pin_hover))
+                                                        .hover_style(move |s| s.bg(pin_hover))
                                                         .on_click(cx.listener(
                                                             move |this, _, _, cx| {
                                                                 cx.stop_propagation();
@@ -814,7 +814,7 @@ impl Render for ClipboardModule {
                                                         .items_center()
                                                         .justify_center()
                                                         .cursor_pointer()
-                                                        .hover(move |s| s.bg(del_hover))
+                                                        .hover_style(move |s| s.bg(del_hover))
                                                         .on_click(cx.listener(
                                                             move |this, _, _, cx| {
                                                                 cx.stop_propagation();
@@ -863,7 +863,9 @@ impl Render for ClipboardModule {
                             } else {
                                 style::border(&theme).opacity(0.14)
                             })
-                            .hover(move |s| if !is_selected { s.bg(card_hover_bg) } else { s })
+                            .hover_style(
+                                move |s| if !is_selected { s.bg(card_hover_bg) } else { s },
+                            )
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.activate_history(index, cx);
@@ -939,7 +941,7 @@ impl Render for ClipboardModule {
                         } else {
                             style::border(&theme).opacity(0.14)
                         })
-                        .hover(move |s| if !is_selected { s.bg(card_hover_bg) } else { s })
+                        .hover_style(move |s| if !is_selected { s.bg(card_hover_bg) } else { s })
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.activate_snippet(index, cx);
@@ -1012,7 +1014,7 @@ impl Render for ClipboardModule {
                                                 .items_center()
                                                 .justify_center()
                                                 .cursor_pointer()
-                                                .hover(move |s| s.bg(del_hover))
+                                                .hover_style(move |s| s.bg(del_hover))
                                                 .on_click(cx.listener(move |this, _, _, cx| {
                                                     cx.stop_propagation();
                                                     this.remove_snippet(&snippet_id, cx);

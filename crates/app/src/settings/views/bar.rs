@@ -326,7 +326,12 @@ fn render_mini_widget_visual(id: BarWidgetId, scale: &BarWidgetScale, theme: &Th
                     .size(px(scale.icon_size - 0.5))
                     .text_color(theme.foreground()),
             )
-            .child(div().size(px((scale.scale * 5.0).max(3.0))).rounded_full().bg(theme.accent())),
+            .child(
+                div()
+                    .size(px((scale.scale * 5.0).max(3.0)))
+                    .rounded_full()
+                    .bg(theme.accent()),
+            ),
         BarWidgetId::Weather => div()
             .flex()
             .items_center()
@@ -676,29 +681,25 @@ impl BarView {
             .flex_col()
             .gap(px(24.0))
             .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap(px(2.0))
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_size(px(14.5))
-                                    .text_color(theme.foreground())
-                                    .child(text("settings.bar_preview_title", cx)),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(12.0))
-                                    .text_color(theme.foreground_muted())
-                                    .child(text("settings.bar_preview_desc", cx)),
-                            ),
-                    ),
+                div().flex().items_center().justify_between().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.0))
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(14.5))
+                                .text_color(theme.foreground())
+                                .child(text("settings.bar_preview_title", cx)),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(theme.foreground_muted())
+                                .child(text("settings.bar_preview_desc", cx)),
+                        ),
+                ),
             )
             .child(
                 div()
@@ -758,7 +759,7 @@ impl BarView {
             .flex()
             .items_center()
             .cursor_pointer()
-            .hover(|s| s.opacity(0.95).border_color(theme.primary()))
+            .hover_style(|s| s.opacity(0.95).border_color(theme.primary()))
             .on_drag(
                 payload,
                 move |dragged: &DraggedBarWidget, _: Point<gpui::Pixels>, _, cx| {
@@ -854,7 +855,7 @@ impl BarView {
                     .flex()
                     .items_center()
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
+                    .hover_style(move |s| s.bg(hover_bg))
                     .on_drag(
                         payload,
                         move |dragged: &DraggedBarWidget, _: Point<gpui::Pixels>, _, cx| {
@@ -1021,22 +1022,20 @@ impl BarView {
                 ));
         }
 
-        motion_card
-            .child(row_divider(theme))
-            .child(toggle_row(
-                ElementId::Name("setting-bar-squash-stretch".into()),
-                &text("settings.squash_stretch_title", cx),
-                Some(&text("settings.squash_stretch_hint", cx)),
-                bar_config.squash_stretch,
-                theme,
-                cx.listener(|_this, _, _, cx| {
-                    if cx.has_global::<AppState>() {
-                        let _ = cx.global::<AppState>().config.update(|cfg| {
-                            cfg.ui.bar.squash_stretch = !cfg.ui.bar.squash_stretch;
-                        });
-                    }
-                    cx.notify();
-                }),
-            ))
+        motion_card.child(row_divider(theme)).child(toggle_row(
+            ElementId::Name("setting-bar-squash-stretch".into()),
+            &text("settings.squash_stretch_title", cx),
+            Some(&text("settings.squash_stretch_hint", cx)),
+            bar_config.squash_stretch,
+            theme,
+            cx.listener(|_this, _, _, cx| {
+                if cx.has_global::<AppState>() {
+                    let _ = cx.global::<AppState>().config.update(|cfg| {
+                        cfg.ui.bar.squash_stretch = !cfg.ui.bar.squash_stretch;
+                    });
+                }
+                cx.notify();
+            }),
+        ))
     }
 }

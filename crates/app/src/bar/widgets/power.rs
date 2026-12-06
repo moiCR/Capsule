@@ -19,7 +19,7 @@ pub fn render(theme: &Theme, cx: &mut Context<Bar>) -> AnyElement {
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
+        .hover_style(move |s| s.bg(hover_bg))
         .child(
             svg()
                 .path("power.svg")

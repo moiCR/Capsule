@@ -91,7 +91,7 @@ pub fn primary_button(
         .text_color(on_accent(theme))
         .opacity(if enabled { 1.0 } else { 0.45 })
         .when(enabled, |s| {
-            s.cursor_pointer().hover(move |s| s.bg(pressed))
+            s.cursor_pointer().hover_style(move |s| s.bg(pressed))
         })
         .child(label)
 }
@@ -118,7 +118,7 @@ pub fn secondary_button(
         .border_color(border(theme))
         .text_color(theme.foreground())
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
+        .hover_style(move |s| s.bg(hover_bg))
         .child(label)
 }
 
@@ -141,7 +141,7 @@ pub fn circle_button(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
+        .hover_style(move |s| s.bg(hover_bg))
         .child(
             gpui::svg()
                 .path(icon)
@@ -175,7 +175,7 @@ pub fn chip(
                 .border_color(border(theme))
                 .bg(raised(theme))
                 .text_color(theme.foreground_muted())
-                .hover(move |s| s.bg(hover_bg).text_color(theme.foreground()))
+                .hover_style(move |s| s.bg(hover_bg).text_color(theme.foreground()))
         })
         .child(label)
 }

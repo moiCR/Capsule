@@ -577,11 +577,7 @@ impl Render for Bar {
             style::GAP
         };
 
-        let mut left = div()
-            .id("bar-left")
-            .flex()
-            .items_center()
-            .gap(px(bar_gap));
+        let mut left = div().id("bar-left").flex().items_center().gap(px(bar_gap));
         if !is_horizontal {
             left = left.flex_col();
         }
@@ -617,11 +613,7 @@ impl Render for Bar {
             ));
         }
 
-        let mut right = div()
-            .id("bar-right")
-            .flex()
-            .items_center()
-            .gap(px(bar_gap));
+        let mut right = div().id("bar-right").flex().items_center().gap(px(bar_gap));
         if !is_horizontal {
             right = right.flex_col();
         }

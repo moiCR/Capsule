@@ -77,7 +77,7 @@ impl RenderOnce for SelectItem {
             } else {
                 theme.foreground()
             })
-            .hover(|s| s.bg(theme.surface_container_highest()))
+            .hover_style(|s| s.bg(theme.surface_container_highest()))
             .transitions(|t| {
                 t.bg(millis(120).with_easing(ease_in_out))
                     .text_color(millis(120).with_easing(ease_in_out))
@@ -297,7 +297,7 @@ impl RenderOnce for Select {
             trigger = trigger.opacity(0.5);
         } else {
             trigger = trigger
-                .hover(|s| {
+                .hover_style(|s| {
                     if !self.is_open {
                         s.border_color(theme.outline())
                             .bg(theme.surface_container_highest())

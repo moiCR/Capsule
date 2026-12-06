@@ -119,7 +119,7 @@ impl Render for TrayModule {
                     .px(px(12.0))
                     .rounded_xl()
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
+                    .hover_style(move |s| s.bg(hover_bg))
                     .text_size(px(14.0))
                     .text_color(theme.foreground())
                     .child("Abrir")
@@ -163,7 +163,7 @@ impl Render for TrayModule {
                         row = row
                             .text_color(theme.foreground())
                             .cursor_pointer()
-                            .hover(move |s| s.bg(hover_bg))
+                            .hover_style(move |s| s.bg(hover_bg))
                             .on_click(cx.listener(move |_, _, _, cx| {
                                 if let Some(state) = cx.try_global::<AppState>() {
                                     state.sni_host.trigger_menu(bus.clone(), m_path.clone(), id);

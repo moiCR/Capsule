@@ -104,7 +104,7 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                         .flex()
                         .items_center()
                         .justify_center()
-                        .hover(|s| s.bg(theme.surface_container_highest()))
+                        .hover_style(|s| s.bg(theme.surface_container_highest()))
                         .on_click(
                             cx.listener(move |module, _, _, cx| module.category(category, cx)),
                         )
@@ -166,7 +166,7 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                             theme.surface_container_high()
                         })
                         .cursor_pointer()
-                        .hover(|s| s.bg(theme.surface_container_highest()))
+                        .hover_style(|s| s.bg(theme.surface_container_highest()))
                         .flex()
                         .items_center()
                         .justify_center()

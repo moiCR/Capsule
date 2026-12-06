@@ -309,7 +309,7 @@ pub fn segmented_selector<T: PartialEq + Clone + 'static>(
                     gpui::transparent_black()
                 })
                 .transitions(|t| t.bg(gpui::millis(160).with_easing(gpui::ease_in_out)))
-                .hover(|s| {
+                .hover_style(|s| {
                     if !is_active {
                         s.bg(theme.surface_container_highest())
                     } else {

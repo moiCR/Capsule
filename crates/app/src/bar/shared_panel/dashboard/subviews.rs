@@ -63,7 +63,7 @@ pub fn render_wifi(
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
+                        .hover_style(move |s| s.bg(hover_bg))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_subview(cx);
                         }))
@@ -95,7 +95,7 @@ pub fn render_wifi(
                 .items_center()
                 .gap(px(6.0))
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover_style(move |s| s.bg(hover_bg))
                 .on_click(cx.listener(|_, _, _, cx| {
                     if let Some(s) = cx.try_global::<AppState>() {
                         s.network.rescan_wifi();
@@ -167,7 +167,7 @@ pub fn render_wifi(
                     } else {
                         gpui::transparent_black()
                     })
-                    .hover(move |s| {
+                    .hover_style(move |s| {
                         if !is_connected {
                             s.bg(theme.surface_container_high())
                         } else {
@@ -354,7 +354,7 @@ pub fn render_bluetooth(theme: &Theme, cx: &mut Context<DashboardModule>) -> Any
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .hover(move |s| s.bg(hover_bg))
+                        .hover_style(move |s| s.bg(hover_bg))
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.close_subview(cx);
                         }))
@@ -386,7 +386,7 @@ pub fn render_bluetooth(theme: &Theme, cx: &mut Context<DashboardModule>) -> Any
                 .items_center()
                 .gap(px(6.0))
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover_style(move |s| s.bg(hover_bg))
                 .on_click(cx.listener(|_, _, _, cx| {
                     if let Some(s) = cx.try_global::<AppState>() {
                         s.network.start_bluetooth_scan();
@@ -456,7 +456,7 @@ pub fn render_bluetooth(theme: &Theme, cx: &mut Context<DashboardModule>) -> Any
                     } else {
                         gpui::transparent_black()
                     })
-                    .hover(move |s| {
+                    .hover_style(move |s| {
                         if !is_connected {
                             s.bg(theme.surface_container_high())
                         } else {
@@ -575,7 +575,7 @@ pub fn render_audio_output(theme: &Theme, cx: &mut Context<DashboardModule>) -> 
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover_style(move |s| s.bg(hover_bg))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_subview(cx);
                 }))
@@ -656,7 +656,7 @@ pub fn render_audio_output(theme: &Theme, cx: &mut Context<DashboardModule>) -> 
                     } else {
                         gpui::transparent_black()
                     })
-                    .hover(move |s| {
+                    .hover_style(move |s| {
                         if !is_selected {
                             s.bg(theme.surface_container_high())
                         } else {
@@ -786,7 +786,7 @@ pub fn render_audio_input(theme: &Theme, cx: &mut Context<DashboardModule>) -> A
                 .items_center()
                 .justify_center()
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover_style(move |s| s.bg(hover_bg))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.close_subview(cx);
                 }))
@@ -853,7 +853,7 @@ pub fn render_audio_input(theme: &Theme, cx: &mut Context<DashboardModule>) -> A
                     } else {
                         gpui::transparent_black()
                     })
-                    .hover(move |s| {
+                    .hover_style(move |s| {
                         if !is_selected {
                             s.bg(theme.surface_container_high())
                         } else {

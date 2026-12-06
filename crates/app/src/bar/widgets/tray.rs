@@ -52,7 +52,7 @@ pub fn render(theme: &Theme, cx: &mut Context<Bar>) -> AnyElement {
                 .justify_center()
                 .rounded_full()
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover_bg))
+                .hover_style(move |s| s.bg(hover_bg))
                 .child(icon_el)
                 .on_mouse_down(
                     gpui::MouseButton::Left,

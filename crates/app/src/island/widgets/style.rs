@@ -268,7 +268,7 @@ pub(crate) fn circle_button(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover_bg))
+        .hover_style(move |s| s.bg(hover_bg))
         .child(
             gpui::svg()
                 .path(icon)
@@ -300,7 +300,7 @@ pub(crate) fn primary_button(
         .text_color(theme.on_primary())
         .opacity(if enabled { 1.0 } else { 0.45 })
         .when(enabled, |s| {
-            s.cursor_pointer().hover(move |s| s.bg(hover_col))
+            s.cursor_pointer().hover_style(move |s| s.bg(hover_col))
         })
         .child(label)
 }
@@ -323,14 +323,15 @@ pub(crate) fn chip(
         .text_size(px(11.0))
         .cursor_pointer()
         .when(selected, |s| {
-            s.bg(theme.primary_container()).text_color(theme.on_primary_container())
+            s.bg(theme.primary_container())
+                .text_color(theme.on_primary_container())
         })
         .when(!selected, |s| {
             s.bg(theme.surface_container_low())
                 .border_1()
                 .border_color(theme.outline_variant())
                 .text_color(theme.foreground())
-                .hover(move |s| s.bg(hover))
+                .hover_style(move |s| s.bg(hover))
         })
         .child(label)
 }

@@ -274,7 +274,7 @@ impl Render for MediaModule {
                                     .rounded_full()
                                     .bg(theme.surface_container_high())
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(btn_tonal_hover))
+                                    .hover_style(move |s| s.bg(btn_tonal_hover))
                                     .child(
                                         svg()
                                             .path("skip-back.svg")
@@ -299,7 +299,7 @@ impl Render for MediaModule {
                                     .bg(theme.primary())
                                     .shadow_md()
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(btn_primary_hover))
+                                    .hover_style(move |s| s.bg(btn_primary_hover))
                                     .child(
                                         svg()
                                             .path(play_icon)
@@ -323,7 +323,7 @@ impl Render for MediaModule {
                                     .rounded_full()
                                     .bg(theme.surface_container_high())
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(btn_tonal_hover))
+                                    .hover_style(move |s| s.bg(btn_tonal_hover))
                                     .child(
                                         svg()
                                             .path("skip-forward.svg")

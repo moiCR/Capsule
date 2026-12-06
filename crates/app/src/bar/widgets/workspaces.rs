@@ -47,17 +47,14 @@ pub fn render(
             });
 
         if is_active {
-            pill = pill
-                .w(px(32.0))
-                .bg(theme.primary_container())
-                .child(
-                    svg()
-                        .path("pacman.svg")
-                        .size(px(16.0))
-                        .text_color(theme.primary()),
-                );
+            pill = pill.w(px(32.0)).bg(theme.primary_container()).child(
+                svg()
+                    .path("pacman.svg")
+                    .size(px(16.0))
+                    .text_color(theme.primary()),
+            );
         } else {
-            pill = pill.w(px(26.0)).hover(move |s| s.bg(hover_bg));
+            pill = pill.w(px(26.0)).hover_style(move |s| s.bg(hover_bg));
             if is_occupied {
                 pill = pill.child(
                     svg()

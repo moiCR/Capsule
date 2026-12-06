@@ -29,10 +29,6 @@
 
             cargoLock = {
               lockFile = ./Cargo.lock;
-              outputHashes = {
-                "gpui-ce-0.2.2" = "sha256-Ogtb6cug4JnIoKkYkhY7Cl8MRoghXIvJQ3DVvAftuB0=";
-                "wgsl-rs-0.1.0" = "sha256-M+YP+viw8PADmxr92qg/6C3WweXBRvOTDuS1RKvzoBA=";
-              };
             };
 
             cargoBuildFlags = [ "--package" "capsule" "--bin" "capsule" ];

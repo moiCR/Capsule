@@ -118,7 +118,7 @@ pub(super) fn render(
                 .when(visual.interactive, |element| {
                     let element = element
                         .cursor_pointer()
-                        .hover(|s| s.border_color(theme.accent()))
+                        .hover_style(|s| s.border_color(theme.accent()))
                         .on_click(cx.listener(move |capsule, _, _, cx| {
                             cx.stop_propagation();
                             capsule.open_orbit(id, cx);
@@ -158,7 +158,7 @@ fn toggle(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(|s| s.bg(style::hover(theme)))
+        .hover_style(|s| s.bg(style::hover(theme)))
         .on_click(cx.listener(move |capsule, _, _, cx| {
             cx.stop_propagation();
             capsule.open_orbit(id, cx);
@@ -403,7 +403,7 @@ fn power(
                                     .opacity(if pending { 0.5 } else { 1.0 })
                                     .when(!pending, |s| {
                                         s.cursor_pointer()
-                                            .hover(|s| s.bg(style::hover(theme)))
+                                            .hover_style(|s| s.bg(style::hover(theme)))
                                             .on_click(cx.listener(move |capsule, _, _, cx| {
                                                 cx.stop_propagation();
                                                 capsule.execute_power(action, cx);

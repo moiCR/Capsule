@@ -80,7 +80,7 @@ pub(super) fn menu_entry(
         let hover = style::hover(theme);
         row = row
             .cursor_pointer()
-            .hover(move |s| s.bg(hover))
+            .hover_style(move |s| s.bg(hover))
             .on_click(cx.listener(move |this, _, _, cx| this.dispatch(action.clone(), cx)));
     }
     content = content.child(row);

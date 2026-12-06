@@ -91,7 +91,7 @@ pub fn render(
         let icon = if notification.app_icon.starts_with('/') {
             if notification.app_icon.ends_with(".svg") {
                 svg()
-                    .path(notification.app_icon.clone())
+                    .external_path(notification.app_icon.clone())
                     .size(px(18.0))
                     .text_color(theme.foreground_muted())
                     .into_any_element()
@@ -219,7 +219,7 @@ pub fn render(
                     .text_color(theme.foreground())
                     .bg(style::background(theme))
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover))
+                    .hover_style(move |s| s.bg(hover))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.dispatch(action.clone(), cx);
@@ -235,7 +235,7 @@ pub fn render(
             let hover = style::hover(theme);
             row = row
                 .cursor_pointer()
-                .hover(move |s| s.bg(hover))
+                .hover_style(move |s| s.bg(hover))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.dispatch(Action::Notification(id, "default".into()), cx)
                 }));

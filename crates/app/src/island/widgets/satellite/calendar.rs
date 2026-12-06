@@ -24,7 +24,7 @@ fn control(
         .justify_center()
         .rounded_full()
         .cursor_pointer()
-        .hover(move |s| s.bg(hover))
+        .hover_style(move |s| s.bg(hover))
         .on_click(cx.listener(move |this, _, _, cx| {
             if let Some(direction) = direction {
                 this.dispatch(

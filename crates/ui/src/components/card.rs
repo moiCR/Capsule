@@ -198,7 +198,7 @@ impl RenderOnce for Card {
             if self.interactive || self.on_click.is_some() {
                 el = el
                     .cursor_pointer()
-                    .hover(move |s| s.bg(hover_bg))
+                    .hover_style(move |s| s.bg(hover_bg))
                     .transitions(|t| {
                         t.bg(millis(120).with_easing(ease_in_out))
                             .border_color(millis(120).with_easing(ease_in_out))
