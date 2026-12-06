@@ -6,6 +6,7 @@ pub mod config;
 pub mod dbus_util;
 pub mod emoji;
 pub mod idle;
+pub mod infra;
 pub mod ipc;
 pub mod language;
 pub mod launcher;
