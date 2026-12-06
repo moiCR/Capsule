@@ -1,5 +1,5 @@
 use arc_swap::ArcSwap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::time::{Duration, Instant, sleep, timeout};
@@ -318,60 +318,15 @@ fn resolve_icon_file(
     item_id: &str,
     title: &str,
 ) -> Option<String> {
-    let name_candidates = [icon_name, item_id, title];
-
-    for name in &name_candidates {
+    let extra_dir = theme_path.map(Path::new);
+    for name in [icon_name, item_id, title] {
         if name.is_empty() {
             continue;
         }
-
-        let path = Path::new(name);
-        if path.is_absolute()
-            && path.exists()
-            && path.extension().and_then(|e| e.to_str()) != Some("xpm")
-        {
-            return Some(name.to_string());
-        }
-
-        if let Some(tp) = theme_path {
-            for ext in &["png", "svg"] {
-                let p = PathBuf::from(tp).join(format!("{name}.{ext}"));
-                if p.exists() {
-                    return Some(p.to_string_lossy().to_string());
-                }
-            }
-        }
-
-        let home = std::env::var("HOME").unwrap_or_default();
-        let search_dirs = [
-            format!("{home}/.local/share/icons/hicolor/128x128/apps"),
-            format!("{home}/.local/share/icons/hicolor/64x64/apps"),
-            format!("{home}/.local/share/icons/hicolor/48x48/apps"),
-            format!("{home}/.local/share/icons/hicolor/scalable/apps"),
-            "/usr/share/icons/hicolor/128x128/apps".to_string(),
-            "/usr/share/icons/hicolor/64x64/apps".to_string(),
-            "/usr/share/icons/hicolor/48x48/apps".to_string(),
-            "/usr/share/icons/hicolor/32x32/apps".to_string(),
-            "/usr/share/icons/hicolor/scalable/apps".to_string(),
-            "/usr/share/icons/Adwaita/scalable/apps".to_string(),
-            "/usr/share/pixmaps".to_string(),
-        ];
-
-        let clean_name = name.to_lowercase().replace(' ', "-");
-        for ext in &["png", "svg"] {
-            for dir in &search_dirs {
-                let p1 = PathBuf::from(dir).join(format!("{name}.{ext}"));
-                if p1.exists() {
-                    return Some(p1.to_string_lossy().to_string());
-                }
-                let p2 = PathBuf::from(dir).join(format!("{clean_name}.{ext}"));
-                if p2.exists() {
-                    return Some(p2.to_string_lossy().to_string());
-                }
-            }
+        if let Some(found) = crate::infra::icons::resolve_icon_with_extra_dir(name, extra_dir) {
+            return Some(found.to_string_lossy().into_owned());
         }
     }
-
     None
 }
 

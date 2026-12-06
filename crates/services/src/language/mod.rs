@@ -2,12 +2,23 @@ use arc_swap::ArcSwap;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use toml::Value;
 
 const EMBEDDED_ES: &str = include_str!("./embedded_es.toml");
 const EMBEDDED_EN: &str = include_str!("./embedded_en.toml");
+
+static FALLBACK_ES: OnceLock<Arc<LanguageBundle>> = OnceLock::new();
+static FALLBACK_EN: OnceLock<Arc<LanguageBundle>> = OnceLock::new();
+
+fn shared_fallback_es() -> &'static Arc<LanguageBundle> {
+    FALLBACK_ES.get_or_init(|| Arc::new(LanguageBundle::parse(EMBEDDED_ES)))
+}
+
+fn shared_fallback_en() -> &'static Arc<LanguageBundle> {
+    FALLBACK_EN.get_or_init(|| Arc::new(LanguageBundle::parse(EMBEDDED_EN)))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LanguageInfo {
@@ -21,8 +32,8 @@ pub struct LanguageInfo {
 pub struct LanguageBundle {
     pub name: String,
     pub code: String,
-    pub strings: HashMap<String, String>,
-    pub lists: HashMap<String, Vec<String>>,
+    pub strings: HashMap<String, Arc<str>>,
+    pub lists: HashMap<String, Arc<[String]>>,
 }
 
 impl LanguageBundle {
@@ -62,23 +73,26 @@ impl LanguageBundle {
         for (key, value) in table {
             match value {
                 Value::String(text) => {
+                    let shared: Arc<str> = Arc::from(text.as_str());
                     let full_key = if prefix.is_empty() {
                         key.clone()
                     } else {
                         format!("{prefix}{key}")
                     };
-                    bundle.strings.insert(full_key, text.clone());
+                    bundle.strings.insert(full_key, shared.clone());
                     if !prefix.is_empty() && !bundle.strings.contains_key(key) {
-                        bundle.strings.insert(key.clone(), text.clone());
+                        bundle.strings.insert(key.clone(), shared);
                     }
                 }
                 Value::Array(items) => {
-                    let mut list = Vec::with_capacity(items.len());
-                    for item in items {
-                        if let Value::String(item_str) = item {
-                            list.push(item_str.clone());
-                        }
-                    }
+                    let list: Arc<[String]> = items
+                        .iter()
+                        .filter_map(|item| match item {
+                            Value::String(item_str) => Some(item_str.clone()),
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                        .into();
                     let full_key = if prefix.is_empty() {
                         key.clone()
                     } else {
@@ -103,8 +117,6 @@ impl LanguageBundle {
 pub struct LangService {
     current: Arc<ArcSwap<LanguageBundle>>,
     current_target: Arc<ArcSwap<String>>,
-    fallback_es: Arc<LanguageBundle>,
-    fallback_en: Arc<LanguageBundle>,
     last_modified: Arc<ArcSwap<Option<std::time::SystemTime>>>,
     has_changed: Arc<AtomicBool>,
 }
@@ -113,33 +125,29 @@ impl LangService {
     pub fn new(target: &str) -> Self {
         Self::ensure_default_files_exist();
 
-        let fallback_es = LanguageBundle::parse(EMBEDDED_ES);
-        let fallback_en = LanguageBundle::parse(EMBEDDED_EN);
         let resolved_bundle =
-            Self::load_target_bundle(target).unwrap_or_else(|| fallback_es.clone());
+            Self::load_target_bundle(target).unwrap_or_else(|| shared_fallback_es().clone());
         let path = Self::resolve_path(target);
         let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
 
         Self {
-            current: Arc::new(ArcSwap::from_pointee(resolved_bundle)),
+            current: Arc::new(ArcSwap::new(resolved_bundle)),
             current_target: Arc::new(ArcSwap::from_pointee(target.to_string())),
-            fallback_es: Arc::new(fallback_es),
-            fallback_en: Arc::new(fallback_en),
             last_modified: Arc::new(ArcSwap::from_pointee(mtime)),
             has_changed: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    pub fn get(&self, key: &str) -> String {
+    pub fn get_arc(&self, key: &str) -> Option<Arc<str>> {
         let current_bundle = self.current.load();
         if let Some(val) = current_bundle.strings.get(key) {
-            return val.clone();
+            return Some(val.clone());
         }
 
         let suffix = format!(".{key}");
         for (candidate_key, candidate_val) in &current_bundle.strings {
             if candidate_key.ends_with(&suffix) {
-                return candidate_val.clone();
+                return Some(candidate_val.clone());
             }
         }
 
@@ -148,30 +156,29 @@ impl LangService {
             || self.current_target() == "en.toml";
 
         let (primary, secondary) = if is_en {
-            (&self.fallback_en, &self.fallback_es)
+            (shared_fallback_en(), shared_fallback_es())
         } else {
-            (&self.fallback_es, &self.fallback_en)
+            (shared_fallback_es(), shared_fallback_en())
         };
 
-        if let Some(val) = primary.strings.get(key) {
-            return val.clone();
-        }
-        for (candidate_key, candidate_val) in &primary.strings {
-            if candidate_key.ends_with(&suffix) {
-                return candidate_val.clone();
+        for bundle in [primary, secondary] {
+            if let Some(val) = bundle.strings.get(key) {
+                return Some(val.clone());
+            }
+            for (candidate_key, candidate_val) in &bundle.strings {
+                if candidate_key.ends_with(&suffix) {
+                    return Some(candidate_val.clone());
+                }
             }
         }
 
-        if let Some(val) = secondary.strings.get(key) {
-            return val.clone();
-        }
-        for (candidate_key, candidate_val) in &secondary.strings {
-            if candidate_key.ends_with(&suffix) {
-                return candidate_val.clone();
-            }
-        }
+        None
+    }
 
-        key.to_string()
+    pub fn get(&self, key: &str) -> String {
+        self.get_arc(key)
+            .map(|val| val.to_string())
+            .unwrap_or_else(|| key.to_string())
     }
 
     pub fn get_with(&self, key: &str, args: &[(&str, &str)]) -> String {
@@ -186,13 +193,13 @@ impl LangService {
     pub fn get_list(&self, key: &str) -> Vec<String> {
         let current_bundle = self.current.load();
         if let Some(list) = current_bundle.lists.get(key) {
-            return list.clone();
+            return list.to_vec();
         }
 
         let suffix = format!(".{key}");
         for (candidate_key, candidate_list) in &current_bundle.lists {
             if candidate_key.ends_with(&suffix) {
-                return candidate_list.clone();
+                return candidate_list.to_vec();
             }
         }
 
@@ -201,26 +208,19 @@ impl LangService {
             || self.current_target() == "en.toml";
 
         let (primary, secondary) = if is_en {
-            (&self.fallback_en, &self.fallback_es)
+            (shared_fallback_en(), shared_fallback_es())
         } else {
-            (&self.fallback_es, &self.fallback_en)
+            (shared_fallback_es(), shared_fallback_en())
         };
 
-        if let Some(list) = primary.lists.get(key) {
-            return list.clone();
-        }
-        for (candidate_key, candidate_list) in &primary.lists {
-            if candidate_key.ends_with(&suffix) {
-                return candidate_list.clone();
+        for bundle in [primary, secondary] {
+            if let Some(list) = bundle.lists.get(key) {
+                return list.to_vec();
             }
-        }
-
-        if let Some(list) = secondary.lists.get(key) {
-            return list.clone();
-        }
-        for (candidate_key, candidate_list) in &secondary.lists {
-            if candidate_key.ends_with(&suffix) {
-                return candidate_list.clone();
+            for (candidate_key, candidate_list) in &bundle.lists {
+                if candidate_key.ends_with(&suffix) {
+                    return candidate_list.to_vec();
+                }
             }
         }
 
@@ -240,7 +240,7 @@ impl LangService {
             let path = Self::resolve_path(target);
             let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
             self.last_modified.store(Arc::new(mtime));
-            self.current.store(Arc::new(bundle));
+            self.current.store(bundle);
             self.current_target.store(Arc::new(target.to_string()));
             self.has_changed.store(true, Ordering::SeqCst);
             Ok(())
@@ -263,7 +263,7 @@ impl LangService {
             if **last != Some(mtime) {
                 self.last_modified.store(Arc::new(Some(mtime)));
                 if let Some(bundle) = Self::load_target_bundle(&target) {
-                    self.current.store(Arc::new(bundle));
+                    self.current.store(bundle);
                     return true;
                 }
             }
@@ -277,7 +277,7 @@ impl LangService {
             let path = Self::resolve_path(&target);
             let mtime = fs::metadata(&path).and_then(|m| m.modified()).ok();
             self.last_modified.store(Arc::new(mtime));
-            self.current.store(Arc::new(bundle));
+            self.current.store(bundle);
             self.has_changed.store(true, Ordering::SeqCst);
         }
     }
@@ -437,7 +437,7 @@ impl LangService {
         }
     }
 
-    fn load_target_bundle(target: &str) -> Option<LanguageBundle> {
+    fn load_target_bundle(target: &str) -> Option<Arc<LanguageBundle>> {
         let path = Self::resolve_path(target);
         let disk_content = fs::read_to_string(&path).ok();
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or(target);
@@ -462,14 +462,6 @@ impl LangService {
             || stem_clean.starts_with("es_")
             || stem_clean.starts_with("es-");
 
-        let mut base = if is_en {
-            LanguageBundle::parse(EMBEDDED_EN)
-        } else if is_es {
-            LanguageBundle::parse(EMBEDDED_ES)
-        } else {
-            LanguageBundle::parse(EMBEDDED_ES)
-        };
-
         let resolved_disk = if disk_content.is_some() {
             disk_content
         } else if is_en {
@@ -481,14 +473,24 @@ impl LangService {
         };
 
         if let Some(content) = resolved_disk {
-            let disk_bundle = LanguageBundle::parse(&content);
-            if disk_bundle.code == "en" && !is_en {
-                base = LanguageBundle::parse(EMBEDDED_EN);
+            if is_en && content == EMBEDDED_EN {
+                return Some(shared_fallback_en().clone());
             }
+            if is_es && content == EMBEDDED_ES {
+                return Some(shared_fallback_es().clone());
+            }
+            let disk_bundle = LanguageBundle::parse(&content);
+            let mut base = if is_en || disk_bundle.code == "en" {
+                (**shared_fallback_en()).clone()
+            } else {
+                (**shared_fallback_es()).clone()
+            };
             base.merge(disk_bundle);
-            Some(base)
-        } else if is_en || is_es {
-            Some(base)
+            Some(Arc::new(base))
+        } else if is_en {
+            Some(shared_fallback_en().clone())
+        } else if is_es {
+            Some(shared_fallback_es().clone())
         } else {
             None
         }
@@ -567,19 +569,19 @@ mod tests {
 
         let bundle = LanguageBundle::parse(toml_data);
         assert_eq!(
-            bundle.strings.get("direct_key").map(|s| s.as_str()),
+            bundle.strings.get("direct_key").map(AsRef::as_ref),
             Some("Valor Directo")
         );
         assert_eq!(
-            bundle.strings.get("section.nested_key").map(|s| s.as_str()),
+            bundle.strings.get("section.nested_key").map(AsRef::as_ref),
             Some("Valor Anidado")
         );
         assert_eq!(
-            bundle.strings.get("nested_key").map(|s| s.as_str()),
+            bundle.strings.get("nested_key").map(AsRef::as_ref),
             Some("Valor Anidado")
         );
         assert_eq!(
-            bundle.lists.get("section.items").cloned(),
+            bundle.lists.get("section.items").map(|l| l.to_vec()),
             Some(vec!["Uno".to_string(), "Dos".to_string()])
         );
     }

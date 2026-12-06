@@ -222,33 +222,36 @@ impl LauncherService {
     pub async fn refresh(&self) -> Result<()> {
         let app_dirs = Self::get_application_dirs();
 
-        let mut discovered: HashMap<String, Application> = HashMap::new();
+        let app_list = tokio::task::spawn_blocking(move || {
+            let mut discovered: HashMap<String, Application> = HashMap::new();
 
-        let icon_map = tokio::task::spawn_blocking(Self::build_icon_map)
-            .await
-            .context("Failed to index launcher icons")?;
+            for dir in app_dirs {
+                if !dir.exists() {
+                    continue;
+                }
 
-        for dir in app_dirs {
-            if !dir.exists() {
-                continue;
-            }
+                let Ok(entries) = std::fs::read_dir(&dir) else {
+                    continue;
+                };
 
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                continue;
-            };
-
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.extension().and_then(|ext| ext.to_str()) == Some("desktop") {
-                    if let Ok(app) = Self::parse_desktop_file(&path, &icon_map).await {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|ext| ext.to_str()) == Some("desktop")
+                        && let Ok(app) = Self::parse_desktop_file_with(&path, |ic| {
+                            crate::infra::icons::resolve_icon(ic)
+                        })
+                    {
                         discovered.entry(app.id.clone()).or_insert(app);
                     }
                 }
             }
-        }
 
-        let mut app_list: Vec<Application> = discovered.into_values().collect();
-        app_list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            let mut app_list: Vec<Application> = discovered.into_values().collect();
+            app_list.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            app_list
+        })
+        .await
+        .context("Failed to index launcher applications")?;
 
         crate::log_info!(
             "LAUNCHER",
@@ -268,85 +271,10 @@ impl LauncherService {
             .collect::<Vec<_>>()
             .join(" ")
     }
-    fn build_icon_map() -> HashMap<String, PathBuf> {
-        let mut base_dirs = vec![
-            PathBuf::from("/usr/share/icons"),
-            PathBuf::from("/usr/share"),
-            PathBuf::from("/usr/local/share/icons"),
-            PathBuf::from("/usr/local/share"),
-            PathBuf::from("/var/lib/flatpak/exports/share/icons"),
-        ];
-        if let Some(home) = dirs::home_dir() {
-            base_dirs.push(home.join(".local/share/icons"));
-            base_dirs.push(home.join(".local/share/flatpak/exports/share/icons"));
-        }
-        if let Some(data) = dirs::data_dir() {
-            base_dirs.push(data.join("icons"));
-            base_dirs.push(data.join("flatpak/exports/share/icons"));
-        }
-        if let Ok(directories) = std::env::var("XDG_DATA_DIRS") {
-            for directory in directories
-                .split(':')
-                .filter(|directory| !directory.is_empty())
-            {
-                let base = PathBuf::from(directory);
-                for path in [base.join("icons"), base] {
-                    if !base_dirs.contains(&path) {
-                        base_dirs.push(path);
-                    }
-                }
-            }
-        }
-        Self::index_icon_roots(base_dirs)
-    }
 
-    fn index_icon_roots(base_dirs: Vec<PathBuf>) -> HashMap<String, PathBuf> {
-        let mut map = HashMap::new();
-        let subdirs = [
-            "hicolor/scalable/apps",
-            "hicolor/scalable/categories",
-            "hicolor/scalable/preferences",
-            "hicolor/512x512/apps",
-            "hicolor/256x256/apps",
-            "hicolor/128x128/apps",
-            "hicolor/96x96/apps",
-            "hicolor/64x64/apps",
-            "hicolor/48x48/apps",
-            "hicolor/32x32/apps",
-            "hicolor/24x24/apps",
-            "hicolor/16x16/apps",
-            "breeze/apps/48",
-            "breeze/apps/32",
-            "breeze-dark/apps/48",
-            "breeze-dark/apps/32",
-            "pixmaps",
-        ];
-        for base in base_dirs {
-            for subdir in &subdirs {
-                let dir = base.join(subdir);
-                if let Ok(entries) = std::fs::read_dir(&dir) {
-                    for entry in entries.flatten() {
-                        let path = entry.path();
-                        if path.is_file()
-                            && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-                        {
-                            map.entry(stem.to_string()).or_insert_with(|| path.clone());
-                            if let Some(short) = stem.rsplit('.').next() {
-                                if short != stem {
-                                    map.entry(short.to_string()).or_insert_with(|| path.clone());
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        map
-    }
-
-    async fn parse_desktop_file(
+    fn parse_desktop_file_with(
         path: &Path,
-        icon_map: &HashMap<String, PathBuf>,
+        resolve_icon: impl Fn(&str) -> Option<PathBuf>,
     ) -> Result<Application> {
         let content = std::fs::read_to_string(path)?;
         let mut in_desktop_entry = false;
@@ -409,28 +337,7 @@ impl LauncherService {
             .unwrap_or("app")
             .to_string();
 
-        let icon_path = icon_name.as_deref().and_then(|ic| {
-            let p = Path::new(ic);
-            if p.is_absolute() && p.exists() {
-                Some(p.to_path_buf())
-            } else {
-                let clean = ic
-                    .strip_suffix(".png")
-                    .or_else(|| ic.strip_suffix(".svg"))
-                    .or_else(|| ic.strip_suffix(".xpm"))
-                    .unwrap_or(ic);
-                icon_map
-                    .get(clean)
-                    .or_else(|| icon_map.get(ic))
-                    .or_else(|| {
-                        clean
-                            .rsplit('.')
-                            .next()
-                            .and_then(|short| icon_map.get(short))
-                    })
-                    .cloned()
-            }
-        });
+        let icon_path = icon_name.as_deref().and_then(resolve_icon);
 
         Ok(Application {
             id: file_stem,
@@ -472,14 +379,22 @@ mod tests {
             &desktop,
             "[Desktop Entry]\nName=Flatpak fixture\nExec=flatpak run org.example.Flatpak\nIcon=org.example.Flatpak\n",
         )?;
-        let icons = LauncherService::index_icon_roots(vec![icon_root.clone()]);
-        let app = LauncherService::parse_desktop_file(&desktop, &icons).await?;
+        let roots = vec![icon_root];
+        let themes = vec!["hicolor".to_string()];
+        let app = LauncherService::parse_desktop_file_with(&desktop, |ic| {
+            crate::infra::icons::resolve_icon_in_roots(ic, &roots, &themes)
+        })?;
         assert_eq!(app.icon_path, Some(exported_icon));
-        assert!(!icons.contains_key("org.example.NewApp"));
+        assert!(
+            crate::infra::icons::resolve_icon_in_roots("org.example.NewApp", &roots, &themes)
+                .is_none()
+        );
         let installed = icon_dir.join("org.example.NewApp.png");
         std::fs::write(&installed, b"fixture")?;
-        let refreshed = LauncherService::index_icon_roots(vec![icon_root]);
-        assert_eq!(refreshed.get("org.example.NewApp"), Some(&installed));
+        assert_eq!(
+            crate::infra::icons::resolve_icon_in_roots("org.example.NewApp", &roots, &themes),
+            Some(installed)
+        );
         std::fs::remove_dir_all(root)?;
         Ok(())
     }
