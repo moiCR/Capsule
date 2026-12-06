@@ -128,13 +128,25 @@ impl HistoryImages {
         {
             return Some(cached.fingerprint);
         }
-        let bytes = std::fs::read(path).ok()?;
-        let image = image::load_from_memory(&bytes).ok()?;
+        let image = image::ImageReader::open(path)
+            .ok()?
+            .with_guessed_format()
+            .ok()?
+            .decode()
+            .ok()?;
+        let (width, height) = (image.width(), image.height());
         let mut hash = Sha256::new();
-        hash.update(image.width().to_le_bytes());
-        hash.update(image.height().to_le_bytes());
-        let pixels = image::DynamicImage::ImageRgba16(image.into_rgba16());
-        hash.update(pixels.as_bytes());
+        hash.update(width.to_le_bytes());
+        hash.update(height.to_le_bytes());
+        if width <= 256 && height <= 256 {
+            let pixels = image.into_rgba8();
+            hash.update(pixels.as_raw());
+        } else {
+            let thumb = image
+                .resize_exact(128, 128, image::imageops::FilterType::Triangle)
+                .into_rgba8();
+            hash.update(thumb.as_raw());
+        }
         let fingerprint = hash.finalize().into();
         self.fingerprints.insert(
             path.to_path_buf(),

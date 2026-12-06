@@ -3,7 +3,7 @@ pub mod snippets;
 pub use snippets::Snippet;
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tokio::time::Duration;
@@ -167,6 +167,35 @@ fn parse_image_preview(raw: &str) -> String {
     }
 }
 
+fn prune_orphan_clipboard_previews(active_items: &[ClipboardItem]) {
+    let cache_dir = Path::new("/tmp/capsule_clipboard");
+    let Ok(entries) = std::fs::read_dir(cache_dir) else {
+        return;
+    };
+
+    let active_paths: std::collections::HashSet<&Path> = active_items
+        .iter()
+        .filter_map(|item| item.image_path.as_deref())
+        .collect();
+    let now = std::time::SystemTime::now();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() || active_paths.contains(path.as_path()) {
+            continue;
+        }
+        let recent = entry
+            .metadata()
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|mtime| now.duration_since(mtime).ok())
+            .is_some_and(|age| age < std::time::Duration::from_secs(15));
+        if !recent {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ClipboardService {
     fallback_history: Arc<Mutex<VecDeque<String>>>,
@@ -283,8 +312,7 @@ impl ClipboardService {
                             let _ = std::fs::create_dir_all(&cache_dir);
                             let file_path = cache_dir.join(format!("{id_trimmed}-preview.png"));
 
-                            let is_cached = std::fs::read(&file_path)
-                                .is_ok_and(|bytes| image::load_from_memory(&bytes).is_ok());
+                            let is_cached = crate::infra::cache::is_valid_image_file(&file_path);
 
                             if !is_cached {
                                 if let Ok(out) = Command::new("cliphist")
@@ -300,13 +328,9 @@ impl ClipboardService {
                                 }
                             }
 
-                            let resolved_path = if std::fs::read(&file_path)
-                                .is_ok_and(|bytes| image::load_from_memory(&bytes).is_ok())
-                            {
-                                Some(file_path)
-                            } else {
-                                None
-                            };
+                            let resolved_path = (is_cached
+                                || crate::infra::cache::is_valid_image_file(&file_path))
+                            .then_some(file_path);
 
                             (clean_preview, resolved_path)
                         } else {
@@ -343,6 +367,7 @@ impl ClipboardService {
                     if let Ok(mut images) = self.images.lock() {
                         images.retain_unique(&mut items);
                     }
+                    prune_orphan_clipboard_previews(&items);
                     return items;
                 }
             }
