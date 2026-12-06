@@ -1,8 +1,9 @@
 use crate::theme::Theme;
 use gpui::{
     App, ColorExt, ElementId, InteractiveElement, IntoElement, ParentElement, RenderOnce,
-    SharedString, Styled, Window, div, px, svg,
+    SharedString, Styled, Window, px, svg,
 };
+use gpui_component::{Sizable, Size, tag::Tag};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BadgeVariant {
@@ -115,11 +116,6 @@ impl RenderOnce for Badge {
         let h = self.size.height();
         let font_size = self.size.text_size();
         let icon_sz = self.size.icon_size();
-        let px_val = if self.circle {
-            0.0
-        } else {
-            self.size.padding_x()
-        };
 
         let (bg, text_col, border_col) = match self.variant {
             BadgeVariant::Neutral => (
@@ -140,38 +136,43 @@ impl RenderOnce for Badge {
             ),
         };
 
-        let id = self.id.unwrap_or_else(|| ElementId::Name("badge".into()));
-        let mut el = div()
-            .id(id)
+        let gc_size = match self.size {
+            BadgeSize::Sm => Size::Small,
+            BadgeSize::Md => Size::Medium,
+        };
+
+        let mut tag = Tag::custom(bg, text_col, border_col)
+            .with_size(gc_size)
+            .rounded_full()
             .h(px(h))
             .min_w(px(h))
-            .rounded_full()
-            .flex()
-            .items_center()
             .justify_center()
             .gap(px(4.0))
-            .bg(bg)
-            .border_1()
-            .border_color(border_col)
-            .text_color(text_col)
+            .py_0()
             .text_size(px(font_size))
             .font_family(theme.font_family())
             .font_weight(gpui::FontWeight::MEDIUM)
             .flex_shrink_0();
 
-        if !self.circle {
-            el = el.px(px(px_val));
-        }
+        tag = if self.circle {
+            tag.px_0()
+        } else {
+            tag.px(px(self.size.padding_x()))
+        };
 
         if let Some(icon) = self.icon {
-            el = el.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
+            tag = tag.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
         }
 
         if let Some(content) = self.content {
-            el = el.child(content);
+            tag = tag.child(content);
         }
 
-        el
+        if let Some(id) = self.id {
+            gpui::div().id(id).child(tag).into_any_element()
+        } else {
+            tag.into_any_element()
+        }
     }
 }
 

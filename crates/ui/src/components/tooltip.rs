@@ -1,58 +1,13 @@
 use crate::theme::Theme;
-use gpui::{
-    AnyView, App, AppContext, Context, IntoElement, ParentElement, Render, SharedString, Styled,
-    Window, div, prelude::FluentBuilder, px,
-};
+use gpui::{AnyView, App, ParentElement, SharedString, Styled, Window, div, px};
 
-pub struct TooltipView {
-    pub text: SharedString,
-    pub shortcut: Option<SharedString>,
-}
-
-impl Render for TooltipView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<Theme>();
-        div()
-            .px(px(8.0))
-            .py(px(4.0))
-            .rounded(px(8.0))
-            .bg(theme.surface_container_highest())
-            .border_1()
-            .border_color(theme.outline_variant())
-            .text_size(px(11.0))
-            .text_color(theme.foreground())
-            .font_family(theme.font_family())
-            .flex()
-            .items_center()
-            .gap(px(6.0))
-            .child(self.text.clone())
-            .when_some(self.shortcut.clone(), |el, sc| {
-                el.child(
-                    div()
-                        .px(px(4.0))
-                        .py(px(1.0))
-                        .rounded(px(4.0))
-                        .bg(theme.surface_container())
-                        .text_color(theme.foreground_muted())
-                        .text_size(px(10.0))
-                        .child(sc),
-                )
-            })
-    }
-}
+pub type TooltipView = gpui_component::tooltip::Tooltip;
 
 pub fn tooltip(
     text: impl Into<SharedString>,
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
-    move |_, cx| {
-        let text = text.clone();
-        cx.new(|_| TooltipView {
-            text,
-            shortcut: None,
-        })
-        .into()
-    }
+    move |window, cx| gpui_component::tooltip::Tooltip::new(text.clone()).build(window, cx)
 }
 
 pub fn tooltip_with_shortcut(
@@ -61,13 +16,29 @@ pub fn tooltip_with_shortcut(
 ) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
     let text = text.into();
     let shortcut = shortcut.into();
-    move |_, cx| {
+    move |window, cx| {
         let text = text.clone();
         let shortcut = shortcut.clone();
-        cx.new(|_| TooltipView {
-            text,
-            shortcut: Some(shortcut),
+        gpui_component::tooltip::Tooltip::element(move |_, cx| {
+            let theme = cx.global::<Theme>();
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .text_size(px(11.0))
+                .text_color(theme.foreground())
+                .child(text.clone())
+                .child(
+                    div()
+                        .px(px(4.0))
+                        .py(px(1.0))
+                        .rounded(px(4.0))
+                        .bg(theme.surface_container())
+                        .text_color(theme.foreground_muted())
+                        .text_size(px(10.0))
+                        .child(shortcut.clone()),
+                )
         })
-        .into()
+        .build(window, cx)
     }
 }

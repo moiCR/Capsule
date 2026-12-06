@@ -1,8 +1,12 @@
 use crate::theme::Theme;
 use gpui::{
-    App, ClickEvent, ColorExt, DurationWithEasing, ElementId, FontWeight, InteractiveElement,
-    IntoElement, ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
-    Window, div, ease_in_out, millis, px, svg,
+    App, ClickEvent, ColorExt, ElementId, FontWeight, InteractiveElement as _, IntoElement,
+    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement as _, Styled, Window, div,
+    px, svg,
+};
+use gpui_component::Selectable as _;
+use gpui_component::button::{
+    Button as ComponentButton, ButtonCustomVariant, ButtonRounded, ButtonVariants as _,
 };
 
 pub type ClickListener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -169,7 +173,7 @@ impl Button {
 
 impl RenderOnce for Button {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Theme>();
+        let theme = cx.global::<Theme>().clone();
         let h = self.height_px.unwrap_or_else(|| self.size.height());
         let px_val = self.padding_x.unwrap_or_else(|| self.size.padding_x());
         let font_size = self.size.text_size();
@@ -223,63 +227,48 @@ impl RenderOnce for Button {
             }
         };
 
-        let mut el = div()
-            .id(self.id)
+        let custom_variant = ButtonCustomVariant::new(cx)
+            .color(base_bg)
+            .foreground(text_col)
+            .hover(hover_bg)
+            .active(theme.pressed_layer(base_bg));
+
+        let rounded = if self.pill {
+            ButtonRounded::Size(px(9999.0))
+        } else {
+            ButtonRounded::Size(px(10.0))
+        };
+
+        let id = self.id;
+        let tip_id = (id.clone(), "tip");
+        let btn = ComponentButton::new(id)
+            .custom(custom_variant)
+            .selected(self.selected)
+            .rounded(rounded)
             .h(px(h))
             .px(px(px_val))
-            .flex()
-            .items_center()
-            .justify_center()
             .gap(px(6.0))
-            .bg(base_bg)
             .border_1()
             .border_color(border_col)
-            .text_color(text_col)
             .text_size(px(font_size))
             .font_family(theme.font_family())
-            .font_weight(FontWeight::MEDIUM)
-            .transitions(|t| {
-                t.bg(millis(120).with_easing(ease_in_out))
-                    .border_color(millis(120).with_easing(ease_in_out))
-                    .text_color(millis(120).with_easing(ease_in_out))
-            });
-
-        if self.pill {
-            el = el.rounded_full();
-        } else {
-            el = el.rounded(px(10.0));
-        }
+            .font_weight(FontWeight::MEDIUM);
+        let mut btn = gpui_component::Disableable::disabled(btn, self.disabled);
 
         if self.w_full {
-            el = el.w_full();
-        }
-
-        if let Some(tip) = self.tooltip {
-            el = el.tooltip(crate::components::tooltip::tooltip(tip));
-        }
-
-        if self.disabled {
-            el = el.opacity(0.45).cursor_not_allowed();
-        } else {
-            el = el.cursor_pointer().hover_style(move |s| s.bg(hover_bg));
-
-            if let Some(on_click) = self.on_click {
-                el = el.on_click(move |evt, window, app| {
-                    on_click(evt, window, app);
-                });
-            }
+            btn = btn.w_full();
         }
 
         if let Some(icon) = self.icon {
-            el = el.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
+            btn = btn.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
         }
 
         if let Some(label) = self.label {
-            el = el.child(div().text_ellipsis().child(label));
+            btn = btn.child(div().text_ellipsis().child(label));
         }
 
         if let Some(right_icon) = self.right_icon {
-            el = el.child(
+            btn = btn.child(
                 svg()
                     .path(right_icon)
                     .size(px(icon_sz))
@@ -287,7 +276,24 @@ impl RenderOnce for Button {
             );
         }
 
-        el
+        if let Some(on_click) = self.on_click {
+            btn = btn.on_click(move |evt, window, app| {
+                on_click(evt, window, app);
+            });
+        }
+
+        if let Some(tip) = self.tooltip {
+            let mut wrapper = div()
+                .id(tip_id)
+                .tooltip(crate::components::tooltip::tooltip(tip))
+                .child(btn);
+            if self.w_full {
+                wrapper = wrapper.w_full();
+            }
+            wrapper.into_any_element()
+        } else {
+            btn.into_any_element()
+        }
     }
 }
 
@@ -371,7 +377,7 @@ impl IconButton {
 
 impl RenderOnce for IconButton {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Theme>();
+        let theme = cx.global::<Theme>().clone();
 
         let (base_bg, hover_bg, icon_col) = if self.selected {
             (theme.primary(), theme.primary_hover(), theme.on_primary())
@@ -408,48 +414,51 @@ impl RenderOnce for IconButton {
             }
         };
 
-        let mut el = div()
-            .id(self.id)
-            .flex()
-            .items_center()
-            .justify_center()
+        let custom_variant = ButtonCustomVariant::new(cx)
+            .color(base_bg)
+            .foreground(icon_col)
+            .hover(hover_bg)
+            .active(theme.pressed_layer(base_bg));
+
+        let rounded = if self.shape_circle {
+            ButtonRounded::Size(px(9999.0))
+        } else {
+            ButtonRounded::Size(px(8.0))
+        };
+
+        let id = self.id;
+        let tip_id = (id.clone(), "tip");
+        let btn = ComponentButton::new(id)
+            .custom(custom_variant)
+            .selected(self.selected)
+            .rounded(rounded)
+            .compact()
+            .p_0()
             .w(px(self.size))
             .h(px(self.size))
-            .bg(base_bg)
-            .transitions(|t| {
-                t.bg(millis(120).with_easing(ease_in_out))
-                    .text_color(millis(120).with_easing(ease_in_out))
-            })
             .child(
                 svg()
                     .path(self.icon)
                     .size(px(self.icon_size))
                     .text_color(icon_col),
             );
+        let mut btn = gpui_component::Disableable::disabled(btn, self.disabled);
 
-        if self.shape_circle {
-            el = el.rounded_full();
-        } else {
-            el = el.rounded(px(8.0));
+        if let Some(on_click) = self.on_click {
+            btn = btn.on_click(move |evt, window, app| {
+                on_click(evt, window, app);
+            });
         }
 
         if let Some(tip) = self.tooltip {
-            el = el.tooltip(crate::components::tooltip::tooltip(tip));
-        }
-
-        if self.disabled {
-            el = el.opacity(0.45).cursor_not_allowed();
+            div()
+                .id(tip_id)
+                .tooltip(crate::components::tooltip::tooltip(tip))
+                .child(btn)
+                .into_any_element()
         } else {
-            el = el.cursor_pointer().hover_style(move |s| s.bg(hover_bg));
-
-            if let Some(on_click) = self.on_click {
-                el = el.on_click(move |evt, window, app| {
-                    on_click(evt, window, app);
-                });
-            }
+            btn.into_any_element()
         }
-
-        el
     }
 }
 

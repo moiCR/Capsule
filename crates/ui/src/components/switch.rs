@@ -1,9 +1,8 @@
 use crate::theme::Theme;
-use gpui::{
-    App, ClickEvent, ColorExt, DurationWithEasing, ElementId, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, StatefulInteractiveElement, Styled, Window, div, ease_in_out,
-    millis, px, svg,
-};
+use gpui::{App, ClickEvent, ElementId, IntoElement, RenderOnce, Window};
+use gpui_component::Sizable as _;
+use gpui_component::Size;
+use gpui_component::switch::Switch as ComponentSwitch;
 
 pub type ClickListener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
 
@@ -54,94 +53,19 @@ impl Switch {
 impl RenderOnce for Switch {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Theme>();
+        let sw = ComponentSwitch::new(self.id)
+            .with_size(Size::Large)
+            .checked(self.checked)
+            .color(theme.primary());
+        let mut sw = gpui_component::Disableable::disabled(sw, self.disabled);
 
-        let track_bg = if self.disabled {
-            theme.surface_container_highest().opacity(0.4)
-        } else if self.checked {
-            theme.primary()
-        } else {
-            theme.surface_container_highest().opacity(0.35)
-        };
-
-        let hover_track_bg = if self.checked {
-            theme.primary_hover()
-        } else {
-            theme.surface_container_highest().opacity(0.6)
-        };
-
-        let border_color = if self.disabled {
-            theme.outline().opacity(0.3)
-        } else if self.checked {
-            theme.primary()
-        } else {
-            theme.outline()
-        };
-
-        let mut track = div()
-            .id(self.id)
-            .flex()
-            .items_center()
-            .w(px(52.0))
-            .h(px(32.0))
-            .rounded_full()
-            .bg(track_bg)
-            .border_2()
-            .border_color(border_color)
-            .transitions(|t| {
-                t.bg(millis(200).with_easing(ease_in_out))
-                    .border_color(millis(200).with_easing(ease_in_out))
+        if let Some(on_click) = self.on_click {
+            sw = sw.on_change(move |_, window, app| {
+                on_click(&ClickEvent::default(), window, app);
             });
-
-        if !self.disabled {
-            track = track
-                .cursor_pointer()
-                .hover_style(move |s| s.bg(hover_track_bg));
-
-            if let Some(on_click) = self.on_click {
-                track = track.on_click(move |evt, window, app| {
-                    on_click(evt, window, app);
-                });
-            }
-        } else {
-            track = track.opacity(0.5);
         }
 
-        let knob_bg = if self.disabled {
-            theme.outline().opacity(0.4)
-        } else if self.checked {
-            theme.on_primary()
-        } else {
-            theme.outline()
-        };
-
-        let knob_size = if self.checked { px(24.0) } else { px(16.0) };
-        let knob_ml = if self.checked { px(24.0) } else { px(6.0) };
-
-        let mut knob = div()
-            .size(knob_size)
-            .rounded_full()
-            .bg(knob_bg)
-            .ml(knob_ml)
-            .flex()
-            .items_center()
-            .justify_center()
-            .transitions(|t| {
-                t.ml(millis(200).with_easing(ease_in_out))
-                    .bg(millis(200).with_easing(ease_in_out))
-                    .w(millis(200).with_easing(ease_in_out))
-                    .h(millis(200).with_easing(ease_in_out))
-            });
-
-        if self.checked && self.show_icon && !self.disabled {
-            knob = knob.child(
-                svg()
-                    .path("check.svg")
-                    .size(px(14.0))
-                    .text_color(theme.primary()),
-            );
-        }
-
-        track.child(knob)
+        sw
     }
 }
 

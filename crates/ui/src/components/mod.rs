@@ -1,6 +1,5 @@
 pub mod badge;
 pub mod button;
-pub mod card;
 pub mod chip;
 pub mod input;
 pub mod select;
@@ -11,7 +10,6 @@ pub mod tooltip;
 
 pub use badge::{Badge, BadgeSize, BadgeVariant};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
-pub use card::Card;
 pub use chip::{Chip, ChipSize};
 pub use input::{Input, InputState};
 pub use select::{Select, SelectItem};

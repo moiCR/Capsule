@@ -1,8 +1,11 @@
 use crate::theme::Theme;
 use gpui::{
-    App, ClickEvent, DurationWithEasing, ElementId, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, div, ease_in_out, millis,
-    px, svg,
+    App, ClickEvent, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString,
+    Styled, Window, div, px, svg,
+};
+use gpui_component::Selectable as _;
+use gpui_component::button::{
+    Button as ComponentButton, ButtonCustomVariant, ButtonRounded, ButtonVariants as _,
 };
 
 pub type ClickListener = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
@@ -106,7 +109,7 @@ impl Chip {
 
 impl RenderOnce for Chip {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Theme>();
+        let theme = cx.global::<Theme>().clone();
         let h = self.size.height();
         let px_val = self.size.padding_x();
         let font_size = self.size.text_size();
@@ -128,49 +131,35 @@ impl RenderOnce for Chip {
             )
         };
 
-        let mut el = div()
-            .id(self.id)
+        let variant = ButtonCustomVariant::new(cx)
+            .color(bg)
+            .foreground(text_col)
+            .hover(hover_bg)
+            .active(theme.pressed_layer(bg));
+
+        let btn = ComponentButton::new(self.id)
+            .custom(variant)
+            .selected(self.selected)
+            .rounded(ButtonRounded::Size(px(9999.0)))
             .h(px(h))
             .px(px(px_val))
-            .rounded_full()
-            .flex()
-            .items_center()
-            .justify_center()
             .gap(px(6.0))
-            .bg(bg)
             .border_1()
             .border_color(border_col)
-            .text_color(text_col)
             .text_size(px(font_size))
             .font_family(theme.font_family())
-            .font_weight(gpui::FontWeight::MEDIUM)
-            .flex_shrink_0()
-            .transitions(|t| {
-                t.bg(millis(120).with_easing(ease_in_out))
-                    .border_color(millis(120).with_easing(ease_in_out))
-                    .text_color(millis(120).with_easing(ease_in_out))
-            });
-
-        if self.disabled {
-            el = el.opacity(0.45).cursor_not_allowed();
-        } else {
-            el = el.cursor_pointer().hover_style(move |s| s.bg(hover_bg));
-
-            if let Some(on_click) = self.on_click {
-                el = el.on_click(move |evt, window, app| {
-                    on_click(evt, window, app);
-                });
-            }
-        }
+            .font_weight(FontWeight::MEDIUM)
+            .flex_shrink_0();
+        let mut btn = gpui_component::Disableable::disabled(btn, self.disabled);
 
         if let Some(icon) = self.icon {
-            el = el.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
+            btn = btn.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
         }
 
-        el = el.child(div().text_ellipsis().child(self.label));
+        btn = btn.child(div().text_ellipsis().child(self.label));
 
         if let Some(right_icon) = self.right_icon {
-            el = el.child(
+            btn = btn.child(
                 svg()
                     .path(right_icon)
                     .size(px(icon_sz))
@@ -178,7 +167,13 @@ impl RenderOnce for Chip {
             );
         }
 
-        el
+        if let Some(on_click) = self.on_click {
+            btn = btn.on_click(move |evt, window, app| {
+                on_click(evt, window, app);
+            });
+        }
+
+        btn
     }
 }
 
