@@ -7,8 +7,9 @@ use crate::island::module::{
     },
 };
 use gpui::{ColorExt, Context, IntoElement, div, prelude::*, px, svg};
+use gpui_component::input::Input;
 use services::AppState;
-use ui::components::{IconButton, Input};
+use ui::components::IconButton;
 use ui::theme::Theme;
 
 pub const WIDTH: f32 = 440.0;
@@ -34,25 +35,30 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
     let language = &cx.global::<AppState>().language;
     let placeholder = language.get("emoji.search_placeholder");
     let empty = language.get("emoji.no_emojis");
-    let search = Input::from_state("emoji-search", &module.search_input)
-        .placeholder(placeholder)
-        .cleanable(true)
-        .h_px(40.0)
+    let _ = placeholder;
+    let search = div()
+        .h(px(40.0))
         .w_full()
+        .px(px(12.0))
         .rounded_full()
         .bg(theme.surface_container_high())
+        .border_1()
         .border_color(theme.outline_variant().opacity(0.35))
-        .focused_border_color(theme.primary())
-        .prefix(
-            svg()
-                .path("search.svg")
-                .size(px(16.0))
-                .text_color(theme.on_surface_variant()),
-        )
-        .on_clear(cx.listener(|module, _, _, cx| {
-            module.search_input.clear();
-            module.search(String::new(), cx);
-        }));
+        .flex()
+        .items_center()
+        .child(
+            Input::new(&module.search_input)
+                .cleanable(true)
+                .appearance(false)
+                .bordered(false)
+                .w_full()
+                .prefix(
+                    svg()
+                        .path("search.svg")
+                        .size(px(16.0))
+                        .text_color(theme.on_surface_variant()),
+                ),
+        );
     let categories = div()
         .h(px(32.0))
         .flex_shrink_0()

@@ -81,7 +81,7 @@ impl Capsule {
                 return;
             }
             let previous_window = capsule.window_state.handle;
-            let options = crate::panel::CapsulePanel::window_options(&capsule.module_manager, cx);
+            let options = crate::panel::CapsulePanel::window_options(cx);
             let result = cx.open_window(options, |window, cx| {
                 crate::panel::CapsulePanel::set_panel_window_id(
                     window.window_handle().window_id().as_u64(),
@@ -90,6 +90,9 @@ impl Capsule {
                 entity.update(cx, |capsule, cx| {
                     capsule.location = location;
                     capsule.window_state = WindowState::new(window);
+                    capsule
+                        .module_manager
+                        .set_window_handle(window.window_handle(), cx);
                     capsule.apply_window_geometry(window, cx);
                     if capsule.animation_frame_pending {
                         Self::queue_animation_frame(window, cx.entity().downgrade());
@@ -111,7 +114,6 @@ impl Capsule {
     }
 
     pub(crate) fn maximum_window_size(
-        module_manager: &super::module::CapsuleModuleManager,
         available: Option<Size<Pixels>>,
         cx: &gpui::App,
     ) -> Size<Pixels> {
@@ -122,7 +124,8 @@ impl Capsule {
         ));
         let gap = super::orbit::Orbit::satellite_gap(px(config.ui.gap))
             + px(super::orbit::USAGE_PANEL_WIDTH - super::orbit::ORB_SIZE);
-        let mut maximum = module_manager.maximum_size(cx);
+        let content_max = super::module::CapsuleModuleManager::static_maximum_size(cx);
+        let mut maximum = content_max;
         maximum.width *= 1.1;
         if config.ui.capsule_style == CapsuleStyle::Concave {
             maximum.width += px(24.0);
@@ -139,8 +142,7 @@ impl Capsule {
         );
         if let Some(available) = available {
             maximum.width = maximum.width.min(available.width);
-            if maximum.width < module_manager.maximum_size(cx).width + (satellite.width + gap) * 2.0
-            {
+            if maximum.width < content_max.width + (satellite.width + gap) * 2.0 {
                 maximum.height += satellite.height + gap;
             }
             maximum.height = maximum.height.min(available.height);
@@ -157,8 +159,9 @@ impl Capsule {
         let current = self.module_manager.current_id();
         let satellite_open = self.satellite.open();
         let orb_expanded = self.orbit.read(cx).expanded();
-        let passive_notification = current == CapsuleModuleId::Notification
-            && !self.module_manager.notification.read(cx).history;
+        let notif = self.module_manager.notification.read(cx);
+        let passive_notification =
+            current == CapsuleModuleId::Notification && !notif.history && notif.reply.is_none();
         if self.window_state.current_module != Some(current)
             || self.window_state.satellite_open != satellite_open
             || self.window_state.orb_expanded != orb_expanded
@@ -177,7 +180,7 @@ impl Capsule {
                     }
                 }
                 CapsuleModuleId::Notification => {
-                    if self.module_manager.notification.read(cx).history {
+                    if !passive_notification {
                         gpui::layer_shell::KeyboardInteractivity::Exclusive
                     } else {
                         gpui::layer_shell::KeyboardInteractivity::None
@@ -190,38 +193,50 @@ impl Capsule {
             window.set_keyboard_interactivity(keyboard);
             if keyboard == gpui::layer_shell::KeyboardInteractivity::None {
                 window.blur(cx);
-            } else if orb_expanded {
-                let focus = self.orbit.read(cx).focus_handle.clone();
-                window.focus(&focus, cx);
-            } else if satellite_open {
-                window.focus(&self.module_manager.dashboard_focus_handle(cx), cx);
-            } else if current == CapsuleModuleId::Launcher {
-                window.focus(&self.module_manager.launcher_focus_handle(cx), cx);
-            } else if current == CapsuleModuleId::Dashboard {
-                window.focus(&self.module_manager.dashboard_focus_handle(cx), cx);
-            } else if current == CapsuleModuleId::Notification {
-                let focus = self.module_manager.notification.read(cx).focus_handle();
-                window.focus(&focus, cx);
-            } else if current == CapsuleModuleId::Polkit {
-                let focus = self.module_manager.polkit.read(cx).focus_handle();
-                window.focus(&focus, cx);
-            } else if current == CapsuleModuleId::Shelf {
-                let focus = self.module_manager.shelf.read(cx).focus_handle();
-                window.focus(&focus, cx);
-            } else if current == CapsuleModuleId::Record {
-                let focus = self.module_manager.record.read(cx).focus_handle();
-                window.focus(&focus, cx);
-            } else if current == CapsuleModuleId::Clipboard {
-                let focus = self.module_manager.clipboard.read(cx).focus_handle();
-                window.focus(&focus, cx);
-            } else if current == CapsuleModuleId::Emoji {
-                let focus = self.module_manager.emoji.read(cx).focus_handle();
-                window.focus(&focus, cx);
-            } else if current == CapsuleModuleId::Themes {
-                let focus = self.module_manager.appearance.read(cx).focus_handle();
-                window.focus(&focus, cx);
             } else {
-                window.blur(cx);
+                let target_focus = if orb_expanded {
+                    Some(self.orbit.read(cx).focus_handle.clone())
+                } else if satellite_open {
+                    Some(self.module_manager.dashboard_focus_handle(cx))
+                } else {
+                    match current {
+                        CapsuleModuleId::Launcher => {
+                            Some(self.module_manager.launcher_focus_handle(cx))
+                        }
+                        CapsuleModuleId::Dashboard => {
+                            Some(self.module_manager.dashboard_focus_handle(cx))
+                        }
+                        CapsuleModuleId::Notification => {
+                            Some(self.module_manager.notification.read(cx).focus_handle(cx))
+                        }
+                        CapsuleModuleId::Polkit => {
+                            Some(self.module_manager.polkit.read(cx).focus_handle())
+                        }
+                        CapsuleModuleId::Shelf => {
+                            Some(self.module_manager.shelf.read(cx).focus_handle())
+                        }
+                        CapsuleModuleId::Record => {
+                            Some(self.module_manager.record.read(cx).focus_handle())
+                        }
+                        CapsuleModuleId::Clipboard => {
+                            Some(self.module_manager.clipboard.read(cx).focus_handle())
+                        }
+                        CapsuleModuleId::Emoji => {
+                            Some(self.module_manager.emoji.read(cx).focus_handle())
+                        }
+                        CapsuleModuleId::Themes => {
+                            Some(self.module_manager.appearance.read(cx).focus_handle())
+                        }
+                        _ => None,
+                    }
+                };
+                if let Some(target_focus) = target_focus {
+                    if !target_focus.contains_focused(window, cx) {
+                        window.focus(&target_focus, cx);
+                    }
+                } else {
+                    window.blur(cx);
+                }
             }
         }
 
@@ -238,7 +253,7 @@ impl Capsule {
         }
 
         let available = window.display(cx).map(|display| display.bounds().size);
-        let maximum = Self::maximum_window_size(&self.module_manager, available, cx);
+        let maximum = Self::maximum_window_size(available, cx);
 
         if self.window_state.requested_size != Some(maximum) {
             self.window_state.requested_size = Some(maximum);

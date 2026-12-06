@@ -22,35 +22,35 @@ impl DashboardModule {
                 } else {
                     self.dispatch(DashboardAction::Close, cx);
                 }
+                cx.stop_propagation();
             }
             "left"
                 if self.satellites.iter().any(|panel| {
                     panel.open && panel.id == crate::island::satellite::SatelliteId::Calendar
                 }) =>
             {
-                self.dispatch(DashboardAction::Month(-1), cx)
+                self.dispatch(DashboardAction::Month(-1), cx);
+                cx.stop_propagation();
             }
             "right"
                 if self.satellites.iter().any(|panel| {
                     panel.open && panel.id == crate::island::satellite::SatelliteId::Calendar
                 }) =>
             {
-                self.dispatch(DashboardAction::Month(1), cx)
+                self.dispatch(DashboardAction::Month(1), cx);
+                cx.stop_propagation();
             }
             "home"
                 if self.satellites.iter().any(|panel| {
                     panel.open && panel.id == crate::island::satellite::SatelliteId::Calendar
                 }) =>
             {
-                self.dispatch(DashboardAction::Month(0), cx)
+                self.dispatch(DashboardAction::Month(0), cx);
+                cx.stop_propagation();
             }
-            "enter" if self.navigation.selected_ssid.is_some() => {
-                self.dispatch(DashboardAction::ConnectWifi, cx)
-            }
-            _ if self.navigation.selected_ssid.is_some() => {
-                if self.navigation.password_input.handle_key_down(event, cx) {
-                    cx.notify();
-                }
+            "enter" | "return" if self.navigation.selected_ssid.is_some() => {
+                self.dispatch(DashboardAction::ConnectWifi, cx);
+                cx.stop_propagation();
             }
             _ => {}
         }

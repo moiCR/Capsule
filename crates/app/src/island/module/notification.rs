@@ -1,12 +1,12 @@
 use super::{CapsuleModule, CapsuleModuleEvent, CapsuleModuleId};
 use crate::island::widgets::notification as widgets;
 use gpui::{
-    Context, EventEmitter, FocusHandle, KeyDownEvent, Pixels, Render, Size, Subscription, Task,
-    Window, prelude::*,
+    Context, Entity, EventEmitter, FocusHandle, Focusable as _, KeyDownEvent, Pixels, Render, Size,
+    Subscription, Task, Window, prelude::*,
 };
+use gpui_component::input::{InputEvent, InputState};
 use services::{AppState, NotificationItem, NotificationStore};
 use std::time::Duration;
-use ui::components::InputState;
 use ui::theme::Theme;
 
 pub(crate) struct NotificationModule {
@@ -26,7 +26,8 @@ pub(crate) struct NotificationModule {
 
 pub(crate) struct Reply {
     pub id: u32,
-    pub input: InputState,
+    pub input: Entity<InputState>,
+    _input_sub: Subscription,
     pub pending: bool,
     pub failed: bool,
 }
@@ -67,8 +68,11 @@ impl NotificationModule {
         }
     }
 
-    pub fn focus_handle(&self) -> FocusHandle {
-        self.focus.clone()
+    pub fn focus_handle(&self, cx: &gpui::App) -> FocusHandle {
+        self.reply
+            .as_ref()
+            .map(|reply| reply.input.read(cx).focus_handle(cx))
+            .unwrap_or_else(|| self.focus.clone())
     }
 
     fn update_popup_height(&mut self, cx: &mut Context<Self>) {
@@ -175,14 +179,30 @@ impl NotificationModule {
         {
             return;
         }
+        let placeholder = self.text("notifications_module.reply_placeholder", cx);
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input_sub = cx.subscribe(&input, |this, _, event: &InputEvent, cx| match event {
+            InputEvent::Change => {
+                if let Some(reply) = this.reply.as_mut() {
+                    reply.failed = false;
+                }
+                this.update_popup_height(cx);
+                cx.notify();
+            }
+            InputEvent::PressEnter { .. } => {
+                this.send_reply(cx);
+            }
+            _ => {}
+        });
+        input.update(cx, |s, cx| s.focus(window, cx));
         self.reply = Some(Reply {
             id,
-            input: InputState::new("").with_focused(true).with_max_len(250),
+            input,
+            _input_sub: input_sub,
             pending: false,
             failed: false,
         });
         NotificationStore::global().set_hovered(true);
-        window.focus(&self.focus, cx);
         cx.global::<AppState>().compositor.request_layer_focus();
         self.expiry = None;
         self.update_popup_height(cx);
@@ -203,15 +223,17 @@ impl NotificationModule {
     pub fn send_reply(&mut self, cx: &mut Context<Self>) {
         let Some(reply) = self
             .reply
-            .as_mut()
-            .filter(|reply| !reply.pending && !reply.input.is_empty())
+            .as_ref()
+            .filter(|reply| !reply.pending && !reply.input.read(cx).value().is_empty())
         else {
             return;
         };
         let id = reply.id;
-        let text = reply.input.text();
-        reply.pending = true;
-        reply.failed = false;
+        let text = reply.input.read(cx).value().to_string();
+        if let Some(reply) = self.reply.as_mut() {
+            reply.pending = true;
+            reply.failed = false;
+        }
         let (sender, receiver) = tokio::sync::oneshot::channel();
         services::spawn_tokio(async move {
             let result = NotificationStore::global().reply(id, text).await;
@@ -245,19 +267,9 @@ impl NotificationModule {
             cx.stop_propagation();
             return;
         }
-        if key == "enter" && self.reply.is_some() {
+        if (key == "enter" || key == "return") && self.reply.is_some() {
             self.send_reply(cx);
             cx.stop_propagation();
-            return;
-        }
-        let Some(reply) = self.reply.as_mut().filter(|reply| !reply.pending) else {
-            return;
-        };
-        if reply.input.handle_key_down(event, cx) {
-            reply.failed = false;
-            self.update_popup_height(cx);
-            cx.stop_propagation();
-            cx.notify();
         }
     }
 }
@@ -282,7 +294,7 @@ impl Render for NotificationModule {
             .id("notification-module")
             .size_full()
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
+            .capture_key_down(cx.listener(Self::key_down))
             .child(widgets::render(self, &theme, cx))
     }
 }

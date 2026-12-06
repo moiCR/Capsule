@@ -47,7 +47,7 @@ pub type IslandModuleManager = CapsuleModuleManager;
 
 impl Capsule {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let module_manager = CapsuleModuleManager::new(cx);
+        let module_manager = CapsuleModuleManager::new(window, cx);
         Self::with_module_manager(module_manager, window, cx)
     }
 }

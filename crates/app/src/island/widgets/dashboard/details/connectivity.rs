@@ -3,8 +3,8 @@ use super::{button, empty};
 use super::{error, list};
 use crate::island::module::dashboard::DashboardModule;
 use crate::island::widgets::style;
-use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px};
-use ui::components::Input;
+use gpui::{AnyElement, ColorExt, Context, IntoElement, div, prelude::*, px};
+use gpui_component::input::Input;
 use ui::theme::Theme;
 pub(super) fn wifi(
     module: &DashboardModule,
@@ -80,15 +80,22 @@ pub(super) fn wifi(
             cx,
         ));
         if module.navigation.selected_ssid.as_deref() == Some(&ap.ssid) {
-            let password_input =
-                Input::from_state("dashboard-wifi-password", &module.navigation.password_input)
-                    .placeholder(module.text("quick_settings.password_placeholder", cx))
-                    .masked(true)
-                    .focused(true)
-                    .h_px(38.0)
-                    .flex_1(true)
-                    .rounded(px(10.0))
-                    .bg(style::surface(theme));
+            let password_input = div()
+                .flex_1()
+                .h(px(38.0))
+                .px(px(12.0))
+                .rounded(px(10.0))
+                .bg(style::surface(theme))
+                .border_1()
+                .border_color(theme.outline_variant().opacity(0.35))
+                .flex()
+                .items_center()
+                .child(
+                    Input::new(&module.navigation.password_input)
+                        .appearance(false)
+                        .bordered(false)
+                        .w_full(),
+                );
 
             content = content.child(
                 div()

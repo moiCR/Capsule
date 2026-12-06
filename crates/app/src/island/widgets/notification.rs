@@ -1,11 +1,10 @@
 use super::style;
 use crate::island::module::{CapsuleModuleEvent, notification::NotificationModule};
 use gpui::{AnyElement, ColorExt, Context, FontWeight, IntoElement, div, img, prelude::*, px, svg};
+use gpui_component::input::Input;
 use services::{NotificationItem, NotificationStore};
 use std::path::PathBuf;
-use ui::components::{
-    Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Chip, IconButton, Input,
-};
+use ui::components::{Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Chip, IconButton};
 use ui::theme::Theme;
 
 pub const WIDTH: f32 = 440.0;
@@ -394,7 +393,7 @@ fn card(
         row = row.child(actions);
     }
     if let Some(reply) = module.reply.as_ref().filter(|reply| reply.id == id) {
-        let enabled = !reply.pending && !reply.input.is_empty();
+        let enabled = !reply.pending && !reply.input.read(cx).value().is_empty();
         row = row.child(
             div()
                 .flex_shrink_0()
@@ -402,12 +401,22 @@ fn card(
                 .flex_col()
                 .gap(px(6.0))
                 .child(
-                    Input::from_state(format!("notification-reply-input-{id}"), &reply.input)
-                        .placeholder(module.text("notifications_module.reply_placeholder", cx))
-                        .h_px(36.0)
+                    div()
+                        .w_full()
+                        .h(px(36.0))
+                        .px(px(10.0))
                         .rounded(px(style::INNER_RADIUS))
                         .bg(style::surface(theme))
-                        .focused(true),
+                        .border_1()
+                        .border_color(theme.outline_variant().opacity(0.35))
+                        .flex()
+                        .items_center()
+                        .child(
+                            Input::new(&reply.input)
+                                .appearance(false)
+                                .bordered(false)
+                                .w_full(),
+                        ),
                 )
                 .child(
                     div()

@@ -38,22 +38,32 @@ pub struct CapsuleModuleManager {
 }
 
 impl CapsuleModuleManager {
-    pub fn new(cx: &mut impl AppContext) -> Self {
+    pub fn new(window: &mut gpui::Window, cx: &mut gpui::App) -> Self {
         Self {
             current: CapsuleModuleId::Default,
             default: cx.new(DefaultModule::new),
             default_expanded: cx.new(default_expanded::DefaultExpandedModule::new),
-            launcher: cx.new(LauncherModule::new),
-            dashboard: cx.new(DashboardModule::new),
+            launcher: cx.new(|cx| LauncherModule::new(window, cx)),
+            dashboard: cx.new(|cx| DashboardModule::new(window, cx)),
             appearance: cx.new(appearance::AppearanceModule::new),
-            clipboard: cx.new(clipboard::ClipboardModule::new),
-            emoji: cx.new(emoji::EmojiModule::new),
+            clipboard: cx.new(|cx| clipboard::ClipboardModule::new(window, cx)),
+            emoji: cx.new(|cx| emoji::EmojiModule::new(window, cx)),
             shelf: cx.new(shelf::ShelfModule::new),
             shelf_drop: cx.new(shelf_drop::ShelfDropModule::new),
             record: cx.new(record::RecordModule::new),
             notification: cx.new(notification::NotificationModule::new),
-            polkit: cx.new(polkit::PolkitModule::new),
+            polkit: cx.new(|cx| polkit::PolkitModule::new(window, cx)),
         }
+    }
+
+    pub(super) fn set_window_handle(&self, handle: gpui::AnyWindowHandle, cx: &mut gpui::App) {
+        self.launcher.update(cx, |m, _| m.set_window_handle(handle));
+        self.dashboard
+            .update(cx, |m, _| m.set_window_handle(handle));
+        self.clipboard
+            .update(cx, |m, _| m.set_window_handle(handle));
+        self.emoji.update(cx, |m, _| m.set_window_handle(handle));
+        self.polkit.update(cx, |m, _| m.set_window_handle(handle));
     }
 
     pub fn open(&mut self, id: CapsuleModuleId) {
@@ -105,11 +115,18 @@ impl CapsuleModuleManager {
         ]
     }
 
-    pub fn maximum_size(&self, cx: &impl AppContext) -> Size<Pixels> {
-        let default = self.default.read_with(cx, |module, _| module.size());
-        let expanded = self
-            .default_expanded
-            .read_with(cx, |module, _| module.size());
+    pub fn static_maximum_size(cx: &gpui::App) -> Size<Pixels> {
+        let idle_height = cx
+            .global::<services::AppState>()
+            .config
+            .get()
+            .ui
+            .idle_height;
+        let default = super::widgets::default::module_size(idle_height);
+        let expanded = gpui::size(
+            gpui::px(super::widgets::default_expanded::WIDTH),
+            gpui::px(super::widgets::default_expanded::HEIGHT),
+        );
         let launcher = gpui::size(
             gpui::px(super::widgets::launcher::WIDTH),
             gpui::px(super::widgets::launcher::HEIGHT),
@@ -127,10 +144,22 @@ impl CapsuleModuleManager {
             gpui::px(super::widgets::notification::WIDTH),
             gpui::px(super::widgets::notification::HISTORY_HEIGHT),
         );
-        let polkit = self.polkit.read_with(cx, |module, _| module.size());
-        let appearance = self.appearance.read_with(cx, |module, _| module.size());
-        let clipboard = self.clipboard.read_with(cx, |module, _| module.size());
-        let emoji = self.emoji.read_with(cx, |module, _| module.size());
+        let polkit = gpui::size(
+            gpui::px(super::widgets::polkit::WIDTH),
+            gpui::px(super::widgets::polkit::HEIGHT + 17.0 + 44.0),
+        );
+        let appearance = gpui::size(
+            gpui::px(super::widgets::appearance::WIDTH),
+            gpui::px(super::widgets::appearance::HEIGHT),
+        );
+        let clipboard = gpui::size(
+            gpui::px(super::widgets::clipboard::WIDTH),
+            gpui::px(super::widgets::clipboard::MAX_HEIGHT),
+        );
+        let emoji = gpui::size(
+            gpui::px(super::widgets::emoji::WIDTH),
+            gpui::px(super::widgets::emoji::HEIGHT),
+        );
         Size {
             width: default
                 .width

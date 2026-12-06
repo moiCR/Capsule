@@ -6,9 +6,10 @@ use super::{CapsuleModule, CapsuleModuleEvent};
 use crate::island::widgets::dashboard::{self as widgets};
 use chrono::Local;
 use gpui::{
-    Context, EventEmitter, FocusHandle, Pixels, Render, Size, Subscription, Task, Window, div,
-    prelude::*, px,
+    AnyWindowHandle, Context, EventEmitter, FocusHandle, Pixels, Render, Size, Subscription, Task,
+    Window, div, prelude::*, px,
 };
+use gpui_component::input::InputEvent;
 use navigation::Navigation;
 use services::{
     AppState, BatteryStatus, MediaTrack, NetworkStatus, NotificationItem, NotificationStore,
@@ -74,6 +75,7 @@ pub(crate) struct DashboardModule {
     dragging_brightness: bool,
     dragging_seek: bool,
     focus: FocusHandle,
+    _password_sub: Subscription,
     _refresh: Option<Task<()>>,
     network_scan_lease: Option<services::NetworkScanLease>,
     _theme: Subscription,
@@ -81,8 +83,24 @@ pub(crate) struct DashboardModule {
 }
 
 impl DashboardModule {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let snapshot = Snapshot::read(cx);
+        let placeholder = cx
+            .try_global::<AppState>()
+            .map(|s| s.language.get("quick_settings.password_placeholder"))
+            .unwrap_or_else(|| "Contraseña".to_string());
+        let navigation = Navigation::new(placeholder, window, cx);
+        let password_sub = cx.subscribe(
+            &navigation.password_input,
+            |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.dispatch(
+                        crate::island::widgets::dashboard::DashboardAction::ConnectWifi,
+                        cx,
+                    );
+                }
+            },
+        );
         Self {
             satellites: Vec::new(),
             satellite_heights: Vec::new(),
@@ -93,7 +111,7 @@ impl DashboardModule {
             _media_animation: None,
             player_bus: retain_player(None, &snapshot.players),
             snapshot,
-            navigation: Navigation::default(),
+            navigation,
             pending: false,
             volume_bounds: DimensionTracker::new(),
             brightness_bounds: DimensionTracker::new(),
@@ -103,11 +121,16 @@ impl DashboardModule {
             dragging_brightness: false,
             dragging_seek: false,
             focus: cx.focus_handle(),
+            _password_sub: password_sub,
             _refresh: None,
             network_scan_lease: None,
             _theme: cx.observe_global::<Theme>(|_, cx| cx.notify()),
             action_task: None,
         }
+    }
+
+    pub(crate) fn set_window_handle(&mut self, handle: AnyWindowHandle) {
+        self.navigation.set_window_handle(handle);
     }
 
     pub(crate) fn set_active(&mut self, active: bool, size: Size<Pixels>, cx: &mut Context<Self>) {
@@ -186,8 +209,7 @@ impl DashboardModule {
                 .as_ref()
                 .is_some_and(|ssid| *ssid == next.network.wifi_ssid)
             {
-                self.navigation.selected_ssid = None;
-                self.navigation.password_input.clear();
+                self.navigation.reset(cx);
             }
             self.snapshot = next;
             self.snapshot_at = Instant::now();
@@ -266,7 +288,7 @@ impl DashboardModule {
         self.focus.clone()
     }
     pub fn reset(&mut self, cx: &mut Context<Self>) {
-        self.navigation.reset();
+        self.navigation.reset(cx);
         self.refresh_snapshot(cx);
         self.dragging_volume = false;
         self.dragging_brightness = false;
@@ -331,8 +353,6 @@ impl Render for DashboardModule {
         let theme = cx.global::<Theme>().clone();
         let dashboard = div()
             .id("dashboard")
-            .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
                 if this.dragging_volume {
                     this.volume_at(event.position.x.into(), cx);
@@ -374,6 +394,9 @@ impl Render for DashboardModule {
             .text_color(theme.foreground())
             .child(widgets::home::render(self, &theme, cx));
         let mut root = div()
+            .id("dashboard-root")
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::key_down))
             .relative()
             .w(self.container_size.width)
             .h(self.container_size.height);

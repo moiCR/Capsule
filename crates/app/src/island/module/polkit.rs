@@ -1,16 +1,19 @@
 use super::{CapsuleModule, CapsuleModuleEvent, CapsuleModuleId};
 use crate::island::widgets::polkit as widgets;
 use gpui::{
-    Context, EventEmitter, FocusHandle, KeyDownEvent, Pixels, Render, Size, Subscription, Task,
-    Window, prelude::*,
+    AnyWindowHandle, App, Context, Entity, EventEmitter, FocusHandle, Focusable as _, KeyDownEvent,
+    Pixels, Render, Size, Subscription, Task, Window, prelude::*,
 };
+use gpui_component::input::{InputEvent, InputState};
 use services::{AppState, PolkitAuthRequest};
-use ui::components::InputState;
 use ui::theme::Theme;
 
 pub(crate) struct PolkitModule {
     pub request: Option<PolkitAuthRequest>,
-    pub password_input: InputState,
+    pub password_input: Entity<InputState>,
+    _password_sub: Subscription,
+    input_focus: FocusHandle,
+    window_handle: AnyWindowHandle,
     pub error: Option<String>,
     pub authenticating: bool,
     focus: FocusHandle,
@@ -22,7 +25,31 @@ pub(crate) struct PolkitModule {
 }
 
 impl PolkitModule {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let placeholder = cx
+            .try_global::<AppState>()
+            .map(|s| s.language.get("polkit.password_placeholder"))
+            .unwrap_or_else(|| "Contraseña".to_string());
+        let password_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(placeholder)
+        });
+        let input_focus = password_input.read(cx).focus_handle(cx);
+        let password_sub =
+            cx.subscribe(
+                &password_input,
+                |this, _, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        this.clear_error(cx);
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        this.submit(cx);
+                    }
+                    _ => {}
+                },
+            );
         let service = cx.global::<AppState>().polkit.clone();
         let events = cx.spawn(async move |this, cx| {
             loop {
@@ -37,7 +64,10 @@ impl PolkitModule {
         });
         Self {
             request: None,
-            password_input: InputState::new("").with_masked(true).with_focused(true),
+            password_input,
+            _password_sub: password_sub,
+            input_focus,
+            window_handle: window.window_handle(),
             error: None,
             authenticating: false,
             focus: cx.focus_handle(),
@@ -49,8 +79,27 @@ impl PolkitModule {
         }
     }
 
+    pub fn set_window_handle(&mut self, handle: AnyWindowHandle) {
+        self.window_handle = handle;
+    }
+
     pub fn focus_handle(&self) -> FocusHandle {
-        self.focus.clone()
+        self.input_focus.clone()
+    }
+
+    fn clear_password_deferred(&self, focus: bool, cx: &mut App) {
+        let input = self.password_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    if focus {
+                        s.focus(window, cx);
+                    }
+                });
+            });
+        });
     }
 
     pub fn has_request(&self) -> bool {
@@ -89,7 +138,7 @@ impl PolkitModule {
                 }
                 self.request = Some(request);
                 self.responder = Some(responder);
-                self.password_input.clear();
+                self.clear_password_deferred(true, cx);
                 self.error = None;
                 cx.emit(CapsuleModuleEvent::Open(CapsuleModuleId::Polkit));
                 cx.notify();
@@ -111,7 +160,6 @@ impl PolkitModule {
             let _ = responder.send(result);
         }
         self.request = None;
-        self.password_input.clear();
         self.error = None;
         self.authenticating = false;
     }
@@ -126,7 +174,7 @@ impl PolkitModule {
     }
 
     pub fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.authenticating || self.password_input.is_empty() {
+        if self.authenticating || self.password_input.read(cx).value().is_empty() {
             return;
         }
         let Some(request) = &self.request else {
@@ -135,8 +183,8 @@ impl PolkitModule {
         let user = request.user_name.clone();
         let cookie = request.cookie.clone();
         let response_cookie = cookie.clone();
-        let password = self.password_input.text();
-        self.password_input.clear();
+        let password = self.password_input.read(cx).value().to_string();
+        self.clear_password_deferred(false, cx);
         let timeout_error = self.text("polkit.timeout", cx);
         let (sender, receiver) = tokio::sync::oneshot::channel();
         self.authenticating = true;
@@ -174,6 +222,7 @@ impl PolkitModule {
                     }
                     Err(error) => {
                         module.error = Some(error);
+                        module.clear_password_deferred(true, cx);
                         cx.emit(CapsuleModuleEvent::SizeChanged(CapsuleModuleId::Polkit));
                     }
                 }
@@ -204,14 +253,8 @@ impl PolkitModule {
         if self.authenticating {
             return;
         }
-        if key == "enter" {
+        if key == "enter" || key == "return" {
             self.submit(cx);
-            cx.stop_propagation();
-            return;
-        }
-        if self.password_input.handle_key_down(event, cx) {
-            self.clear_error(cx);
-            cx.notify();
             cx.stop_propagation();
         }
     }

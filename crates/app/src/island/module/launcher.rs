@@ -3,11 +3,11 @@ mod input;
 use std::time::Duration;
 
 use gpui::{
-    Context, EventEmitter, FocusHandle, IntoElement, Pixels, Render, ScrollHandle, Size,
-    Subscription, Window, div, prelude::*, px,
+    AnyWindowHandle, Context, Entity, EventEmitter, FocusHandle, Focusable as _, IntoElement,
+    Pixels, Render, ScrollHandle, Size, Subscription, Window, div, prelude::*, px,
 };
+use gpui_component::input::{InputEvent, InputState};
 use services::{AppState, Application, LauncherService};
-use ui::components::InputState;
 use ui::theme::Theme;
 
 use super::{CapsuleModule, CapsuleModuleEvent};
@@ -18,8 +18,11 @@ use crate::island::widgets::launcher::{
 
 pub struct LauncherModule {
     service: LauncherService,
-    pub search_input: InputState,
-    query: String,
+    pub search_input: Entity<InputState>,
+    _search_sub: Subscription,
+    input_focus: FocusHandle,
+    window_handle: AnyWindowHandle,
+    pub(crate) query: String,
     apps: Vec<Application>,
     calculator: Option<String>,
     selected: usize,
@@ -32,7 +35,7 @@ pub struct LauncherModule {
 }
 
 impl LauncherModule {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let service = cx.global::<AppState>().launcher.clone();
         let apps = service.search("");
         let mut watch_receiver = service.subscribe();
@@ -45,9 +48,33 @@ impl LauncherModule {
             }
         });
 
+        let placeholder = cx
+            .try_global::<AppState>()
+            .map(|s| s.language.get("launcher.search_placeholder"))
+            .unwrap_or_else(|| "Buscar aplicaciones...".to_string());
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input_focus = search_input.read(cx).focus_handle(cx);
+        let search_sub =
+            cx.subscribe(
+                &search_input,
+                |this, state, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        let query = state.read(cx).value().to_string();
+                        this.apply_query(query, cx);
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        this.activate_selected(cx);
+                    }
+                    _ => {}
+                },
+            );
+
         Self {
             service,
-            search_input: InputState::new("").with_focused(true).with_max_len(120),
+            search_input,
+            _search_sub: search_sub,
+            input_focus,
+            window_handle: window.window_handle(),
             query: String::new(),
             apps,
             calculator: None,
@@ -61,13 +88,42 @@ impl LauncherModule {
         }
     }
 
+    pub(crate) fn set_window_handle(&mut self, handle: AnyWindowHandle) {
+        self.window_handle = handle;
+    }
+
     pub(crate) fn focus_handle(&self) -> FocusHandle {
-        self.focus_handle.clone()
+        self.input_focus.clone()
+    }
+
+    fn clear_search_deferred(&self, focus: bool, cx: &mut Context<Self>) {
+        let input = self.search_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    if focus {
+                        s.focus(window, cx);
+                    }
+                });
+            });
+        });
+    }
+
+    fn apply_query(&mut self, query: String, cx: &mut Context<Self>) {
+        self.calculator = services::launcher::calculator::evaluate(&query);
+        self.apps = self.service.search(&query);
+        self.query = query;
+        self.selected = 0;
+        self.launch_error = None;
+        self.scroll.scroll_to_item(0);
+        cx.notify();
     }
 
     pub(crate) fn reset_search(&mut self, cx: &mut Context<Self>) {
-        self.search_input.clear();
-        self.update_search(String::new(), cx);
+        self.clear_search_deferred(true, cx);
+        self.apply_query(String::new(), cx);
         self.mouse_moved = false;
 
         let service = self.service.clone();
@@ -82,19 +138,6 @@ impl LauncherModule {
             }
         })
         .detach();
-    }
-
-    pub(crate) fn update_search(&mut self, query: String, cx: &mut Context<Self>) {
-        if self.search_input.text() != query {
-            self.search_input.set_text(&query);
-        }
-        self.calculator = services::launcher::calculator::evaluate(&query);
-        self.apps = self.service.search(&query);
-        self.query = query;
-        self.selected = 0;
-        self.launch_error = None;
-        self.scroll.scroll_to_item(0);
-        cx.notify();
     }
 
     fn count(&self) -> usize {
@@ -232,7 +275,7 @@ impl Render for LauncherModule {
             .gap(px(12.0))
             .font_family(theme.font_family())
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(Self::handle_key_down))
+            .capture_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_move(cx.listener(|this, _, _, _| {
                 this.mouse_moved = true;
             }))

@@ -97,12 +97,8 @@ impl CapsulePanel {
         options
     }
 
-    pub fn window_options(
-        module_manager: &crate::island::module::CapsuleModuleManager,
-        cx: &gpui::App,
-    ) -> WindowOptions {
+    pub fn window_options(cx: &gpui::App) -> WindowOptions {
         let size = crate::island::Capsule::maximum_window_size(
-            module_manager,
             cx.displays().first().map(|display| display.bounds().size),
             cx,
         );
@@ -170,12 +166,10 @@ impl CapsulePanel {
         WindowHandle<crate::island::Capsule>,
         gpui::Entity<crate::island::Capsule>,
     )> {
-        let module_manager = crate::island::module::CapsuleModuleManager::new(cx);
-        let options = Self::window_options(&module_manager, cx);
+        let options = Self::window_options(cx);
         let mut entity_handle = None;
         let window = match cx.open_window(options, |window, cx| {
-            let entity = cx
-                .new(|cx| crate::island::Capsule::with_module_manager(module_manager, window, cx));
+            let entity = cx.new(|cx| crate::island::Capsule::new(window, cx));
             entity_handle = Some(entity.clone());
             let entity_weak = entity.downgrade();
             window.on_window_should_close(cx, move |_window, cx| {

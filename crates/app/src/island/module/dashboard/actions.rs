@@ -7,7 +7,7 @@ impl DashboardModule {
         let state = cx.global::<AppState>().clone();
         match action {
             DashboardAction::Satellite(id) => {
-                self.navigation.reset();
+                self.navigation.reset(cx);
                 cx.emit(CapsuleModuleEvent::ToggleSatellite(id));
             }
             DashboardAction::Close => cx.emit(CapsuleModuleEvent::Close),
@@ -35,15 +35,15 @@ impl DashboardModule {
                         state.network.connect_wifi(&ssid, None);
                     } else {
                         self.navigation.selected_ssid = Some(ssid);
-                        self.navigation.password_input.clear();
+                        self.navigation.clear_password_deferred(true, cx);
                     }
                 }
             }
             DashboardAction::ConnectWifi => {
-                if let Some(ssid) = &self.navigation.selected_ssid {
-                    let pwd = self.navigation.password_input.text();
-                    state.network.connect_wifi(ssid, Some(&pwd));
-                    self.navigation.password_input.clear();
+                if let Some(ssid) = self.navigation.selected_ssid.take() {
+                    let pwd = self.navigation.password_input.read(cx).value().to_string();
+                    state.network.connect_wifi(&ssid, Some(&pwd));
+                    self.navigation.clear_password_deferred(false, cx);
                 }
             }
             DashboardAction::BluetoothDevice(mac) => {

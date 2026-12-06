@@ -1,7 +1,6 @@
 pub mod badge;
 pub mod button;
 pub mod chip;
-pub mod input;
 pub mod slider;
 pub mod switch;
 pub mod tooltip;
@@ -9,7 +8,6 @@ pub mod tooltip;
 pub use badge::{Badge, BadgeSize, BadgeVariant};
 pub use button::{Button, ButtonSize, ButtonVariant, IconButton};
 pub use chip::{Chip, ChipSize};
-pub use input::{Input, InputState};
 pub use slider::{Slider, SliderVariant};
 pub use switch::Switch;
 pub use tooltip::{TooltipView, tooltip, tooltip_with_shortcut};

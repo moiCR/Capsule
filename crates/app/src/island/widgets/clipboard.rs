@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, ColorExt, Context, IntoElement, MotionDurationExt, StyledImage, div, ease_in_out,
     img, prelude::*, px, svg,
 };
-use ui::components::Input;
+use gpui_component::input::Input;
 use ui::theme::Theme;
 
 pub const WIDTH: f32 = 480.0;
@@ -167,25 +167,29 @@ pub(crate) fn render(
                         .text_color(theme.on_surface_variant()),
                 ),
         );
-    let search = Input::from_state("clipboard-search", &module.search_input)
-        .placeholder(module.text("clipboard.search_placeholder", cx))
-        .cleanable(true)
-        .h_px(HEADER_HEIGHT)
-        .w_full()
+    let search = div()
+        .flex_1()
+        .h(px(HEADER_HEIGHT))
+        .px(px(12.0))
         .rounded_full()
         .bg(theme.surface_container_high())
+        .border_1()
         .border_color(theme.outline_variant().opacity(0.35))
-        .focused_border_color(theme.primary())
-        .prefix(
-            svg()
-                .path("search.svg")
-                .size(px(14.0))
-                .text_color(theme.on_surface_variant()),
-        )
-        .on_clear(cx.listener(|this, _, _, cx| {
-            this.search_input.clear();
-            this.search(String::new(), cx);
-        }));
+        .flex()
+        .items_center()
+        .child(
+            Input::new(&module.search_input)
+                .cleanable(true)
+                .appearance(false)
+                .bordered(false)
+                .w_full()
+                .prefix(
+                    svg()
+                        .path("search.svg")
+                        .size(px(14.0))
+                        .text_color(theme.on_surface_variant()),
+                ),
+        );
     header = header.child(search).child(actions);
     let mut gallery = div()
         .id("clipboard-gallery")

@@ -1,8 +1,9 @@
 use super::style;
 use crate::island::module::polkit::PolkitModule;
 use gpui::{AnyElement, ColorExt, Context, FocusHandle, IntoElement, div, prelude::*, px, svg};
+use gpui_component::input::Input;
 use services::AppState;
-use ui::components::{Button, ButtonVariant, Input};
+use ui::components::{Button, ButtonVariant};
 use ui::theme::Theme;
 
 pub const WIDTH: f32 = 432.0;
@@ -44,8 +45,8 @@ pub(crate) fn render(
     };
     let message_height = message_lines(&request.message) * 17.0;
     let message_card_height = 34.0 + message_height;
-    let enabled = !module.authenticating && !module.password_input.is_empty();
-    let placeholder = module.text(
+    let enabled = !module.authenticating && !module.password_input.read(cx).value().is_empty();
+    let _placeholder = module.text(
         if module.authenticating {
             "polkit.verifying"
         } else {
@@ -53,29 +54,34 @@ pub(crate) fn render(
         },
         cx,
     );
-    let field = Input::from_state("polkit-password", &module.password_input)
-        .placeholder(placeholder)
-        .masked(true)
-        .focused(true)
-        .disabled(module.authenticating)
-        .error(module.error.is_some())
-        .prefix(
-            svg()
-                .path("lock.svg")
-                .size(px(18.0))
-                .flex_shrink_0()
-                .text_color(theme.foreground_muted())
-                .into_any_element(),
-        )
-        .h_px(42.0)
+    let field = div()
+        .w_full()
+        .h(px(42.0))
+        .px(px(14.0))
         .rounded_full()
         .bg(theme.surface_container_high())
+        .border_1()
         .border_color(if module.error.is_some() {
             theme.red()
         } else {
             theme.outline_variant().opacity(0.40)
         })
-        .on_click(cx.listener(|this, _, window, cx| window.focus(&this.focus_handle(), cx)));
+        .flex()
+        .items_center()
+        .child(
+            Input::new(&module.password_input)
+                .appearance(false)
+                .bordered(false)
+                .w_full()
+                .disabled(module.authenticating)
+                .prefix(
+                    svg()
+                        .path("lock.svg")
+                        .size(px(18.0))
+                        .flex_shrink_0()
+                        .text_color(theme.foreground_muted()),
+                ),
+        );
     let mut feedback = div()
         .id("polkit-feedback")
         .w_full()
@@ -90,7 +96,7 @@ pub(crate) fn render(
     div()
         .id("polkit-module")
         .track_focus(focus)
-        .on_key_down(cx.listener(PolkitModule::key_down))
+        .capture_key_down(cx.listener(PolkitModule::key_down))
         .w(px(WIDTH))
         .h(px(height(module.error.is_some(), Some(&request.message))))
         .p(px(14.0))
