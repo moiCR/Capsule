@@ -1,9 +1,12 @@
-use gpui::{ColorExt, Context, KeyDownEvent, Render, Window, div, img, prelude::*, px, svg};
+use gpui::{
+    AnyWindowHandle, App, AppContext as _, ColorExt, Context, Entity, Focusable as _, KeyDownEvent,
+    Render, Subscription, Window, div, img, prelude::*, px, svg,
+};
+use gpui_component::input::{InputEvent, InputState};
 use services::AppState;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use ui::components::InputState;
 use ui::theme::Theme;
 
 use super::components::{
@@ -14,7 +17,9 @@ use super::components::{
 pub struct LockScreen {
     is_primary: bool,
     pub username: String,
-    pub password_input: InputState,
+    pub password_input: Entity<InputState>,
+    _password_sub: Subscription,
+    window_handle: AnyWindowHandle,
     auth_failed: bool,
     is_checking: bool,
     pub focus_handle: gpui::FocusHandle,
@@ -28,8 +33,21 @@ pub struct LockScreen {
     fallback_blur_slot: Arc<Mutex<Option<PathBuf>>>,
 }
 
+fn lockscreen_lang(key: &str, fallback: &str, cx: &App) -> String {
+    if cx.has_global::<AppState>() {
+        cx.global::<AppState>().language.get(key)
+    } else {
+        fallback.to_string()
+    }
+}
+
 impl LockScreen {
-    pub fn new(cx: &mut Context<Self>, is_primary: bool, blur_path: Option<PathBuf>) -> Self {
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        is_primary: bool,
+        blur_path: Option<PathBuf>,
+    ) -> Self {
         let username = std::env::var("USER").unwrap_or_else(|_| "User".to_string());
         let focus_handle = cx.focus_handle();
 
@@ -56,10 +74,43 @@ impl LockScreen {
             }
         });
 
+        let placeholder = lockscreen_lang("lockscreen.enter_password", "Contraseña", cx);
+        let password_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(placeholder)
+        });
+        let password_sub =
+            cx.subscribe(
+                &password_input,
+                |this, _, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        this.auth_failed = false;
+                        let ph = lockscreen_lang("lockscreen.enter_password", "Contraseña", cx);
+                        let handle = this.window_handle;
+                        let input = this.password_input.clone();
+                        cx.defer(move |cx| {
+                            let _ = handle.update(cx, |_, window, cx| {
+                                input.update(cx, |s, cx| s.set_placeholder(ph, window, cx));
+                            });
+                        });
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        if this.is_primary && !this.is_checking {
+                            this.submit_password(cx);
+                        }
+                    }
+                    _ => {}
+                },
+            );
+
         let mut screen = Self {
             is_primary,
             username,
-            password_input: InputState::new("").with_masked(true).with_focused(true),
+            password_input,
+            _password_sub: password_sub,
+            window_handle: window.window_handle(),
             auth_failed: false,
             is_checking: false,
             focus_handle,
@@ -77,6 +128,10 @@ impl LockScreen {
             screen.init_fallback_blur();
         }
         screen
+    }
+
+    pub fn password_focus_handle(&self, cx: &App) -> gpui::FocusHandle {
+        self.password_input.read(cx).focus_handle(cx)
     }
 
     fn init_fallback_blur(&mut self) {
@@ -102,17 +157,30 @@ impl LockScreen {
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus_handle, cx);
+        if self.is_primary {
+            let focus = self.password_input.read(cx).focus_handle(cx);
+            window.focus(&focus, cx);
+        } else {
+            window.focus(&self.focus_handle, cx);
+        }
     }
 
     pub fn submit_password(&mut self, cx: &mut Context<Self>) {
-        let pass = self.password_input.text();
+        let pass = self.password_input.read(cx).value().to_string();
         if pass.is_empty() || self.is_checking {
             return;
         }
 
         self.is_checking = true;
         self.auth_failed = false;
+        let checking_ph = lockscreen_lang("lockscreen.checking", "Verificando...", cx);
+        let handle = self.window_handle;
+        let input = self.password_input.clone();
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| s.set_placeholder(checking_ph, window, cx));
+            });
+        });
         cx.notify();
 
         let (tx, rx) = tokio::sync::oneshot::channel();
@@ -142,7 +210,22 @@ impl LockScreen {
                     });
                 } else {
                     this.auth_failed = true;
-                    this.password_input.clear();
+                    let incorrect_ph = lockscreen_lang(
+                        "lockscreen.incorrect_password",
+                        "Contraseña incorrecta",
+                        cx,
+                    );
+                    let handle = this.window_handle;
+                    let input = this.password_input.clone();
+                    cx.defer(move |cx| {
+                        let _ = handle.update(cx, |_, window, cx| {
+                            input.update(cx, |s, cx| {
+                                s.set_value("", window, cx);
+                                s.set_placeholder(incorrect_ph, window, cx);
+                                s.focus(window, cx);
+                            });
+                        });
+                    });
                     cx.notify();
                 }
             });
@@ -443,7 +526,7 @@ impl Render for LockScreen {
                             &theme,
                             &self.password_input,
                             self.auth_failed,
-                            self.is_checking,
+                            window,
                             cx,
                         )),
                 )
@@ -463,37 +546,30 @@ impl Render for LockScreen {
             .id("lockscreen-root")
             .key_context("LockScreen")
             .track_focus(&self.focus_handle)
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.is_checking {
+                    cx.stop_propagation();
                     return;
                 }
 
                 let key = event.keystroke.key.as_str();
-
-                match key {
-                    "escape" | "Escape" | "esc" | "\u{1b}" => {
-                        this.password_input.clear();
-                        this.auth_failed = false;
-                        cx.notify();
-                        return;
-                    }
-                    _ => {}
-                }
-
-                if !this.is_primary {
+                if matches!(key, "escape" | "Escape" | "esc" | "\u{1b}") {
+                    let placeholder =
+                        lockscreen_lang("lockscreen.enter_password", "Contraseña", cx);
+                    this.password_input.update(cx, |s, cx| {
+                        s.set_value("", window, cx);
+                        s.set_placeholder(placeholder, window, cx);
+                    });
+                    this.auth_failed = false;
+                    cx.notify();
+                    cx.stop_propagation();
                     return;
                 }
-                window.focus(&this.focus_handle, cx);
 
-                match key {
-                    "enter" | "return" | "numpad_enter" | "kp_enter" | "numpadenter" => {
-                        this.submit_password(cx);
-                    }
-                    _ => {
-                        if this.password_input.handle_key_down(event, cx) {
-                            this.auth_failed = false;
-                            cx.notify();
-                        }
+                if this.is_primary {
+                    let focus = this.password_input.read(cx).focus_handle(cx);
+                    if !focus.is_focused(window) {
+                        window.focus(&focus, cx);
                     }
                 }
             }))
@@ -501,7 +577,8 @@ impl Render for LockScreen {
                 gpui::MouseButton::Left,
                 cx.listener(|this, _, window, cx| {
                     if this.is_primary {
-                        window.focus(&this.focus_handle, cx);
+                        let focus = this.password_input.read(cx).focus_handle(cx);
+                        window.focus(&focus, cx);
                     }
                 }),
             )

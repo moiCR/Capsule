@@ -100,33 +100,37 @@ fn main() -> Result<()> {
         ui::theme::sync_gpui_component_theme(&theme, cx);
         cx.set_global(theme);
 
-        let installer_entity = cx.new(|cx| InstallerApp::new(beta_mode, cx));
-
-        let poll_entity = installer_entity.clone();
-        let pass_ref = Arc::clone(&shared_password);
-        cx.spawn(async move |cx| {
-            loop {
-                tokio::time::sleep(Duration::from_millis(50)).await;
-                cx.update(|cx| {
-                    poll_entity.update(cx, |app, cx| {
-                        app.poll_worker(cx);
-                        if let Some(pass) = &app.sudo_password
-                            && let Ok(mut guard) = pass_ref.lock()
-                            && guard.as_deref() != Some(pass.as_str())
-                        {
-                            *guard = Some(pass.clone());
-                        }
-                    });
-                });
-            }
-        })
-        .detach();
-
         let options = InstallerPanel::window_options(cx);
+        let pass_ref = Arc::clone(&shared_password);
         let _ = cx.open_window(options, |window, cx| {
-            installer_entity.update(cx, |this, cx| {
-                window.focus(&this.focus_handle, cx);
-            });
+            let installer_entity = cx.new(|cx| InstallerApp::new(beta_mode, window, cx));
+            let focus = installer_entity.read(cx).focus_handle.clone();
+            window.focus(&focus, cx);
+
+            let poll_entity = installer_entity.downgrade();
+            cx.spawn(async move |cx| {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    let alive = cx.update(|cx| {
+                        poll_entity
+                            .update(cx, |app, cx| {
+                                app.poll_worker(cx);
+                                if let Some(pass) = &app.sudo_password
+                                    && let Ok(mut guard) = pass_ref.lock()
+                                    && guard.as_deref() != Some(pass.as_str())
+                                {
+                                    *guard = Some(pass.clone());
+                                }
+                            })
+                            .is_ok()
+                    });
+                    if !alive {
+                        break;
+                    }
+                }
+            })
+            .detach();
+
             cx.new(|_| InstallerRoot {
                 app_entity: installer_entity,
             })

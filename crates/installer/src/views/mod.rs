@@ -57,24 +57,21 @@ pub fn render_installer(
     div()
         .id("installer-root")
         .track_focus(&app.focus_handle)
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+        .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            let key = event.keystroke.key.as_str();
             if this.show_password_modal {
-                let key = event.keystroke.key.as_str();
                 if key == "escape" {
                     this.cancel_password_modal(cx);
-                } else if key == "enter" {
-                    if this.submit_password() {
+                    cx.stop_propagation();
+                } else if key == "enter" || key == "return" {
+                    if this.submit_password(cx) {
                         this.execute_pending_action(cx);
                     }
                     cx.notify();
-                } else if this.password_input.handle_key_down(event, cx) {
-                    cx.notify();
+                    cx.stop_propagation();
                 }
-            } else {
-                let key = event.keystroke.key.as_str();
-                if key == "escape" && this.step != Step::Installing {
-                    this.cancel_and_exit(cx);
-                }
+            } else if key == "escape" && this.step != Step::Installing {
+                this.cancel_and_exit(cx);
             }
         }))
         .relative()

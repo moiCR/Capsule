@@ -239,7 +239,7 @@ pub fn render_compositor(
                                 &theme,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.request_auth_or_proceed(PendingAction::InstallCompositor) {
+                                if this.request_auth_or_proceed(PendingAction::InstallCompositor, cx) {
                                     this.start_compositor_installation(cx);
                                 }
                             })),
@@ -298,7 +298,7 @@ pub fn render_compositor(
                         &theme,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
-                        if this.request_auth_or_proceed(PendingAction::InstallCapsule) {
+                        if this.request_auth_or_proceed(PendingAction::InstallCapsule, cx) {
                             this.start_installation(cx);
                         }
                     })),

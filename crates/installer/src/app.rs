@@ -3,10 +3,13 @@ use crate::deps::DependsManager;
 use crate::github::{self, ReleaseInfo};
 use crate::install;
 use crate::system;
-use gpui::{Context, FocusHandle, ScrollHandle};
+use gpui::{
+    AnyWindowHandle, AppContext as _, Context, Entity, FocusHandle, ScrollHandle, Subscription,
+    Window,
+};
+use gpui_component::input::{InputEvent, InputState};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use ui::components::InputState;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -53,7 +56,9 @@ pub struct InstallerApp {
 
     pub sudo_password: Option<String>,
     pub show_password_modal: bool,
-    pub password_input: InputState,
+    pub password_input: Entity<InputState>,
+    _password_sub: Subscription,
+    pub window_handle: AnyWindowHandle,
     pub password_error: Option<String>,
     pub pending_action: Option<PendingAction>,
 
@@ -66,7 +71,7 @@ pub struct InstallerApp {
 }
 
 impl InstallerApp {
-    pub fn new(beta_mode: bool, cx: &mut Context<Self>) -> Self {
+    pub fn new(beta_mode: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let target = system::detect_target();
         let depends_manager = DependsManager::detect();
         let compositor_manager = CompositorManager::detect();
@@ -76,6 +81,29 @@ impl InstallerApp {
         let logs_scroll_handle = ScrollHandle::new();
         let deps_scroll_handle = ScrollHandle::new();
         let (worker_tx, worker_rx) = channel::<WorkerMsg>();
+
+        let password_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder("Password")
+        });
+        let password_sub =
+            cx.subscribe(
+                &password_input,
+                |this, _, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        this.password_error = None;
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        if this.submit_password(cx) {
+                            this.execute_pending_action(cx);
+                        }
+                        cx.notify();
+                    }
+                    _ => {}
+                },
+            );
 
         let mut app = Self {
             step: Step::Welcome,
@@ -98,7 +126,9 @@ impl InstallerApp {
 
             sudo_password: None,
             show_password_modal: false,
-            password_input: InputState::new("").with_masked(true).with_focused(true),
+            password_input,
+            _password_sub: password_sub,
+            window_handle: window.window_handle(),
             password_error: None,
             pending_action: None,
 
@@ -166,30 +196,49 @@ impl InstallerApp {
         cx.notify();
     }
 
-    pub fn request_auth_or_proceed(&mut self, action: PendingAction) -> bool {
+    fn clear_password_deferred(&self, focus: bool, cx: &mut Context<Self>) {
+        let input = self.password_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |state, cx| {
+                    state.set_value("", window, cx);
+                    if focus {
+                        state.focus(window, cx);
+                    }
+                });
+            });
+        });
+    }
+
+    pub fn request_auth_or_proceed(
+        &mut self,
+        action: PendingAction,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.sudo_password.is_some() || system::check_sudo() {
             true
         } else {
             self.pending_action = Some(action);
             self.show_password_modal = true;
             self.password_error = None;
-            self.password_input.clear();
+            self.clear_password_deferred(true, cx);
             false
         }
     }
 
-    pub fn submit_password(&mut self) -> bool {
-        let pass = self.password_input.text();
+    pub fn submit_password(&mut self, cx: &mut Context<Self>) -> bool {
+        let pass = self.password_input.read(cx).value().to_string();
         if system::verify_sudo_password(&pass) {
             system::refresh_sudo_with_password(&pass);
             self.sudo_password = Some(pass);
             self.show_password_modal = false;
             self.password_error = None;
-            self.password_input.clear();
+            self.clear_password_deferred(false, cx);
             true
         } else {
             self.password_error = Some("Contraseña incorrecta. Inténtalo de nuevo.".to_string());
-            self.password_input.clear();
+            self.clear_password_deferred(true, cx);
             false
         }
     }
@@ -197,8 +246,15 @@ impl InstallerApp {
     pub fn cancel_password_modal(&mut self, cx: &mut Context<Self>) {
         self.show_password_modal = false;
         self.pending_action = None;
-        self.password_input.clear();
+        self.clear_password_deferred(false, cx);
         self.password_error = None;
+        let focus = self.focus_handle.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                window.focus(&focus, cx);
+            });
+        });
         cx.notify();
     }
 

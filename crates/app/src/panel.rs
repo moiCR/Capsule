@@ -610,9 +610,9 @@ impl LockScreenPanel {
                 let blur = blur_path.clone();
                 cx.open_window(options, |window, cx| {
                     window.on_window_should_close(cx, |_, _| false);
-                    let view = cx.new(|cx| LockScreen::new(cx, is_primary, blur));
+                    let view = cx.new(|cx| LockScreen::new(window, cx, is_primary, blur));
                     if is_primary {
-                        let focus = view.read(cx).focus_handle.clone();
+                        let focus = view.read(cx).password_focus_handle(cx);
                         window.focus(&focus, cx);
                     }
                     view

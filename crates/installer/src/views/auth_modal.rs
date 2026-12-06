@@ -1,19 +1,24 @@
 use crate::app::InstallerApp;
 use crate::style;
 use gpui::{
-    AnyElement, ColorExt, Context, IntoElement, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Styled, Window, div, prelude::*, px, svg,
+    AnyElement, ColorExt, Context, Focusable as _, IntoElement, ParentElement, Styled, Window, div,
+    prelude::*, px, svg,
 };
-use ui::components::Input;
+use gpui_component::input::Input;
 use ui::theme::Theme;
 
 pub fn render_auth_modal(
     app: &mut InstallerApp,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<InstallerApp>,
 ) -> AnyElement {
     let theme = cx.global::<Theme>().clone();
     let has_error = app.password_error.is_some();
+    let is_focused = app
+        .password_input
+        .read(cx)
+        .focus_handle(cx)
+        .is_focused(window);
 
     div()
         .id("auth-modal-backdrop")
@@ -85,42 +90,28 @@ pub fn render_auth_modal(
                         .flex_col()
                         .gap(px(6.0))
                         .child(
-                            Input::from_state("auth-password-field", &app.password_input)
-                                .placeholder("Password")
-                                .masked(true)
-                                .focused(true)
-                                .error(has_error)
-                                .h_px(40.0)
+                            div()
+                                .flex()
+                                .items_center()
+                                .w_full()
+                                .h(px(40.0))
+                                .px(px(14.0))
                                 .rounded_full()
                                 .bg(theme.surface_container())
+                                .border_1()
                                 .border_color(if has_error {
                                     theme.red()
+                                } else if is_focused {
+                                    theme.primary()
                                 } else {
                                     theme.outline_variant().opacity(0.40)
                                 })
-                                .focused_border_color(theme.primary())
-                                .on_mouse_down(cx.listener(
-                                    |this, event: &MouseDownEvent, window, cx| {
-                                        let theme = cx.global::<Theme>().clone();
-                                        this.password_input
-                                            .handle_mouse_down(event, window, &theme);
-                                        cx.notify();
-                                    },
-                                ))
-                                .on_mouse_move(cx.listener(
-                                    |this, event: &MouseMoveEvent, window, cx| {
-                                        if this.password_input.is_dragging {
-                                            let theme = cx.global::<Theme>().clone();
-                                            this.password_input
-                                                .handle_mouse_move(event, window, &theme);
-                                            cx.notify();
-                                        }
-                                    },
-                                ))
-                                .on_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                                    this.password_input.handle_mouse_up(event);
-                                    cx.notify();
-                                })),
+                                .child(
+                                    Input::new(&app.password_input)
+                                        .appearance(false)
+                                        .bordered(false)
+                                        .w_full(),
+                                ),
                         )
                         .when_some(app.password_error.as_ref(), |this, err| {
                             this.child(
@@ -156,7 +147,7 @@ pub fn render_auth_modal(
                                 &theme,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.submit_password() {
+                                if this.submit_password(cx) {
                                     this.execute_pending_action(cx);
                                 }
                                 cx.notify();

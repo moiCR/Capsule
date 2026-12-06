@@ -27,7 +27,7 @@ pub(crate) fn render_settings(
     let active_tab = settings.active_tab;
     let progress = settings.animator.section_progress();
 
-    let query = settings.search_input.text();
+    let query = settings.search_query(cx);
     let active_view_content = if !query.trim().is_empty() {
         views::search::render_search_results(&query, &theme, cx)
     } else if let Some((_, view)) = settings.views.iter_mut().find(|(t, _)| *t == active_tab) {
@@ -36,7 +36,7 @@ pub(crate) fn render_settings(
         div().into_any_element()
     };
 
-    let header = header::render_header(&settings.search_input, &theme, cx);
+    let header = header::render_header(&settings.search_input, window, &theme, cx);
     let sidebar_element =
         settings
             .sidebar
@@ -136,7 +136,7 @@ pub(crate) fn render_settings(
     div()
         .id("settings-window-root")
         .track_focus(&settings.focus_handle)
-        .on_key_down(cx.listener(Settings::handle_key_down))
+        .capture_key_down(cx.listener(Settings::handle_key_down))
         .on_mouse_move_all(move |event, phase, _hitbox, _window, cx| {
             if phase == gpui::DispatchPhase::Bubble {
                 let _ = entity_move.update(cx, |this, cx| {

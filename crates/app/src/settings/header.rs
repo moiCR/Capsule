@@ -1,24 +1,24 @@
-use gpui::{ColorExt, Context, FontWeight, IntoElement, ParentElement, Styled, div, px, svg};
-use ui::components::{IconButton, Input};
+use gpui::{
+    ColorExt, Context, Entity, Focusable as _, FontWeight, IntoElement, ParentElement, Styled,
+    Window, div, px, svg,
+};
+use gpui_component::input::{Input, InputState};
+use ui::components::IconButton;
 use ui::theme::Theme;
 
 use crate::settings::Settings;
 
 pub fn render_header(
-    search_input_state: &ui::components::InputState,
+    search_input_state: &Entity<InputState>,
+    window: &Window,
     theme: &Theme,
     cx: &mut Context<Settings>,
 ) -> gpui::AnyElement {
-    let placeholder = if cx.has_global::<services::AppState>() {
-        cx.global::<services::AppState>()
-            .language
-            .get("settings.search_short")
-    } else {
-        "Buscar...".to_string()
-    };
-
-    let is_searching = search_input_state.focused;
-    let query_empty = search_input_state.is_empty();
+    let is_searching = search_input_state
+        .read(cx)
+        .focus_handle(cx)
+        .is_focused(window);
+    let query_empty = search_input_state.read(cx).value().is_empty();
 
     let suffix = if query_empty && !is_searching {
         Some(
@@ -37,16 +37,11 @@ pub fn render_header(
         None
     };
 
-    let mut search_input = Input::from_state("settings-search-box", search_input_state)
-        .placeholder(placeholder)
+    let mut search_input = Input::new(search_input_state)
         .cleanable(true)
-        .w_px(420.0)
-        .max_w_px(420.0)
-        .h_px(44.0)
-        .rounded_full()
-        .bg(theme.surface_container_high())
-        .border_color(theme.outline_variant().opacity(0.35))
-        .focused_border_color(theme.primary())
+        .appearance(false)
+        .bordered(false)
+        .w_full()
         .prefix(
             svg()
                 .path("search.svg")
@@ -56,21 +51,28 @@ pub fn render_header(
                 } else {
                     theme.on_surface_variant()
                 }),
-        )
-        .on_click(cx.listener(|this, _, window, cx| {
-            this.search_input.focused = true;
-            window.focus(&this.focus_handle, cx);
-            cx.notify();
-        }))
-        .on_clear(cx.listener(|this, _, window, cx| {
-            this.search_input.clear();
-            window.focus(&this.focus_handle, cx);
-            cx.notify();
-        }));
+        );
 
     if let Some(sfx) = suffix {
         search_input = search_input.suffix(sfx);
     }
+
+    let search_pill = div()
+        .w(px(420.0))
+        .max_w(px(420.0))
+        .h(px(44.0))
+        .px(px(12.0))
+        .rounded_full()
+        .bg(theme.surface_container_high())
+        .border_1()
+        .border_color(if is_searching {
+            theme.primary()
+        } else {
+            theme.outline_variant().opacity(0.35)
+        })
+        .flex()
+        .items_center()
+        .child(search_input);
 
     div()
         .flex()
@@ -87,7 +89,7 @@ pub fn render_header(
                 .flex_1()
                 .min_w_0()
                 .justify_center()
-                .child(search_input),
+                .child(search_pill),
         )
         .child(
             IconButton::new("settings-close-btn", "close.svg")

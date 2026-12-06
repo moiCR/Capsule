@@ -188,7 +188,7 @@ pub fn render_dependencies(
                                 &theme,
                             )
                             .on_click(cx.listener(|this, _, _, cx| {
-                                if this.request_auth_or_proceed(PendingAction::InstallDeps) {
+                                if this.request_auth_or_proceed(PendingAction::InstallDeps, cx) {
                                     this.start_deps_installation(cx);
                                 }
                             })),

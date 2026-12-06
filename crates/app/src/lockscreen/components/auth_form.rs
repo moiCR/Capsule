@@ -1,58 +1,40 @@
-use gpui::{ColorExt, Context, IntoElement};
-use services::AppState;
-use ui::components::{Input, InputState};
+use gpui::{
+    ColorExt, Context, Entity, Focusable as _, IntoElement, ParentElement, Styled, Window, div, px,
+};
+use gpui_component::input::{Input, InputState};
 use ui::theme::Theme;
 
 pub fn render_auth_form(
     theme: &Theme,
-    password_input: &InputState,
+    password_input: &Entity<InputState>,
     auth_failed: bool,
-    is_checking: bool,
+    window: &Window,
     cx: &mut Context<crate::lockscreen::LockScreen>,
 ) -> impl IntoElement {
-    let (enter_pwd, checking_text, incorrect_text) = if cx.has_global::<AppState>() {
-        let lang = &cx.global::<AppState>().language;
-        (
-            lang.get("lockscreen.enter_password"),
-            lang.get("lockscreen.checking"),
-            lang.get("lockscreen.incorrect_password"),
-        )
-    } else {
-        (
-            "Contraseña".to_string(),
-            "Verificando...".to_string(),
-            "Contraseña incorrecta".to_string(),
-        )
-    };
+    let is_focused = password_input.read(cx).focus_handle(cx).is_focused(window);
 
-    let placeholder = if is_checking {
-        checking_text
-    } else if auth_failed && password_input.is_empty() {
-        incorrect_text
-    } else {
-        enter_pwd
-    };
-
-    Input::from_state("lockscreen-password-input", password_input)
-        .placeholder(placeholder)
-        .masked(true)
-        .focused(true)
-        .cursor_visible(false)
-        .error(auth_failed)
-        .centered(true)
-        .w_px(240.0)
-        .max_w_px(240.0)
-        .h_px(40.0)
+    div()
+        .w(px(240.0))
+        .max_w(px(240.0))
+        .h(px(40.0))
+        .px(px(14.0))
         .rounded_full()
         .bg(theme.surface_container_high().opacity(0.75))
+        .border_1()
         .border_color(if auth_failed {
             theme.red()
+        } else if is_focused {
+            theme.primary()
         } else {
             theme.outline_variant().opacity(0.4)
         })
-        .focused_border_color(if auth_failed {
-            theme.red()
-        } else {
-            theme.primary()
-        })
+        .flex()
+        .items_center()
+        .child(
+            Input::new(password_input)
+                .appearance(false)
+                .bordered(false)
+                .w_full()
+                .text_center(),
+        )
 }

@@ -8,50 +8,42 @@ impl Settings {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        cx.stop_propagation();
         let key = event.keystroke.key.as_str();
         let ctrl = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
+        let is_searching = self.is_searching(window, cx);
 
-        // Global hotkey: Ctrl+F to activate search
         if ctrl && key == "f" {
-            self.search_input.focused = true;
-            window.focus(&self.focus_handle, cx);
+            self.search_input.update(cx, |s, cx| s.focus(window, cx));
             cx.notify();
+            cx.stop_propagation();
             return;
         }
 
-        // Escape: clear query, exit search, or close modal
         if key == "escape" {
-            if self.search_input.focused && !self.search_input.is_empty() {
-                self.search_input.clear();
+            if is_searching && !self.search_input.read(cx).value().is_empty() {
+                self.search_input
+                    .update(cx, |s, cx| s.set_value("", window, cx));
                 self.scroll_handle.scroll_to_item(0);
                 cx.notify();
+                cx.stop_propagation();
                 return;
             }
-            if self.search_input.focused {
-                self.search_input.focused = false;
+            if is_searching {
+                window.focus(&self.focus_handle, cx);
                 cx.notify();
+                cx.stop_propagation();
                 return;
             }
             self.request_close(cx);
+            cx.stop_propagation();
             return;
         }
 
-        // When search is active, delegate directly to InputState!
-        if self.search_input.focused {
-            if self.search_input.handle_key_down(event, cx) {
-                self.scroll_handle.scroll_to_item(0);
-                cx.notify();
-                return;
-            }
-            if key == "enter" || key == "return" {
-                return;
-            }
+        if is_searching {
             return;
         }
 
-        // Tab switches sidebar sections when not searching
-        if key == "tab" && !self.search_input.focused {
+        if key == "tab" {
             let next_tab = match self.active_tab {
                 SettingsTab::Appearance => SettingsTab::Island,
                 SettingsTab::Island => SettingsTab::Bar,
@@ -63,12 +55,13 @@ impl Settings {
                 SettingsTab::Record => SettingsTab::Appearance,
             };
             self.set_tab(next_tab, cx);
+            cx.stop_propagation();
             return;
         }
 
         if let Some((_, view)) = self.views.iter_mut().find(|(t, _)| *t == self.active_tab) {
             if view.handle_key_down(event, window, cx) {
-                return;
+                cx.stop_propagation();
             }
         }
     }
