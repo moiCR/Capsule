@@ -59,7 +59,7 @@ pub use record::{
     RecordAudio, RecordBackend, RecordOptions, RecordService, RecordStatus, RecordTarget,
 };
 pub use system::{AudioSink, AudioSource, SystemService, SystemStatus};
-pub use tray::{SniHostService, SniItem, TrayAction, TrayService};
+pub use tray::{SniHostService, SniItem};
 pub use weather::{WeatherService, WeatherStatus};
 
 use std::sync::OnceLock;
