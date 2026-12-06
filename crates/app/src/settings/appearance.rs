@@ -149,6 +149,7 @@ pub(crate) fn transition_theme(theme: Theme, cx: &mut App) {
         .animator
         .transition_to(theme, duration, Instant::now());
     let displayed = status.animator.theme().clone();
+    ui::theme::sync_gpui_component_theme(&displayed, cx);
     cx.set_global(displayed);
     cx.refresh_windows();
     if !running {
@@ -161,6 +162,7 @@ pub(crate) fn transition_theme(theme: Theme, cx: &mut App) {
                 let animator = &mut cx.global_mut::<AppearanceStatus>().animator;
                 let running = animator.advance(Instant::now());
                 let displayed = animator.theme().clone();
+                ui::theme::sync_gpui_component_theme(&displayed, cx);
                 cx.set_global(displayed);
                 cx.refresh_windows();
                 running

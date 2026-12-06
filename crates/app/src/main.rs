@@ -169,11 +169,13 @@ fn run_application() {
         let app_state = services::AppState::new();
         cx.set_global(app_state);
 
+        gpui_component::init(cx);
         let mut theme_manager = ui::theme::theme_manager::ThemeManager::new();
         theme_manager.current_theme = theme_manager
             .selected_theme
             .clone()
             .with_mode(cx.global::<services::AppState>().config.get().ui.dark_mode);
+        ui::theme::sync_gpui_component_theme(&theme_manager.current_theme, cx);
         cx.set_global(theme_manager.current_theme.clone());
         cx.set_global(theme_manager);
         settings::appearance::initialize(cx);

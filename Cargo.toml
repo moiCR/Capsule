@@ -9,6 +9,8 @@ license = "MIT"
 [workspace.dependencies]
 gpui = { package = "gpui-ce", path = "vendor/gpui-ce/crates/gpui", features = ["wayland"] }
 gpui_platform = { package = "gpui_ce_platform", path = "vendor/gpui-ce/crates/gpui_platform", features = ["wayland"] }
+gpui-component = { package = "gpui_ce_components", path = "vendor/gpui-component/crates/component" }
+gpui-component-assets = { package = "gpui_ce_components_assets", path = "vendor/gpui-component/crates/assets" }
 
 tokio = { version = "1", features = ["full"] }
 serde = { version = "1", features = ["derive"] }

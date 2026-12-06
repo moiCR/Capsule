@@ -10,5 +10,6 @@ path = "src/assets.rs"
 
 [dependencies]
 gpui.workspace = true
+gpui-component-assets.workspace = true
 anyhow.workspace = true
 rust-embed = { version = "8.12.0", features = ["include-exclude"] }

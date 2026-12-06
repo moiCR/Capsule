@@ -95,7 +95,9 @@ fn main() -> Result<()> {
             eprintln!("Failed to load fonts: {err}");
         }
 
+        gpui_component::init(cx);
         let theme = Theme::default();
+        ui::theme::sync_gpui_component_theme(&theme, cx);
         cx.set_global(theme);
 
         let installer_entity = cx.new(|cx| InstallerApp::new(beta_mode, cx));

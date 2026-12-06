@@ -30,12 +30,24 @@ impl AssetSource for Assets {
         let key = key.strip_prefix("./").unwrap_or(key);
         let key = key.strip_prefix("/").unwrap_or(key);
 
-        Ok(Self::get(key).or_else(|| Self::get(path)).map(|f| f.data))
+        if let Some(file) = Self::get(key).or_else(|| Self::get(path)) {
+            return Ok(Some(file.data));
+        }
+
+        gpui_component_assets::Assets.load(path)
     }
 
     fn list(&self, path: &str) -> Result<Vec<SharedString>> {
-        Ok(Self::iter()
+        let mut items: Vec<SharedString> = Self::iter()
             .filter_map(|p| p.starts_with(path).then(|| p.into()))
-            .collect())
+            .collect();
+        if let Ok(extra) = gpui_component_assets::Assets.list(path) {
+            for item in extra {
+                if !items.contains(&item) {
+                    items.push(item);
+                }
+            }
+        }
+        Ok(items)
     }
 }

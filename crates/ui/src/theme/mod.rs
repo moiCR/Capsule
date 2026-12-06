@@ -1,7 +1,7 @@
 pub mod animator;
 pub mod templates;
 pub mod theme_manager;
-use gpui::{Hsla, Rgba, SharedString, hsla_to_rgba, rgb_to_hsla};
+use gpui::{ColorExt, Hsla, Rgba, SharedString, hsla_to_rgba, rgb_to_hsla};
 use serde::{Deserialize, Serialize};
 pub use templates::{
     AppTheme, GtkApps, QtApps, TemplateEngine, TemplatePlugin, TemplatePluginManager,
@@ -308,6 +308,116 @@ impl Theme {
     pub fn primary_pressed(&self) -> Hsla {
         tint(self.primary(), self.on_primary(), 0.14)
     }
+}
+
+pub fn sync_gpui_component_theme(theme: &Theme, cx: &mut gpui::App) {
+    if cx.try_global::<gpui_component::Theme>().is_none() {
+        return;
+    }
+
+    let target_mode = match theme.mode {
+        ThemeMode::Dark => gpui_component::ThemeMode::Dark,
+        ThemeMode::Light => gpui_component::ThemeMode::Light,
+    };
+    if gpui_component::Theme::global(cx).mode != target_mode {
+        gpui_component::Theme::change(target_mode, None, cx);
+    }
+
+    let bg = theme.surface_container_low();
+    let surface = theme.surface_container();
+    let surface_hi = theme.surface_container_high();
+    let surface_top = theme.surface_container_highest();
+    let fg = theme.foreground();
+    let fg_muted = theme.foreground_muted();
+    let primary = theme.primary();
+    let primary_fg = theme.on_primary();
+    let primary_hover = theme.primary_hover();
+    let primary_active = theme.primary_pressed();
+    let border = theme.outline_variant();
+    let danger = theme.red();
+    let success = theme.green();
+    let warning = theme.yellow();
+    let font = theme.font_family();
+
+    gpui_component::Theme::update(cx, |gc| {
+        gc.font_family = font;
+        gc.radius = gpui::px(SHAPE_SM);
+        gc.radius_lg = gpui::px(SHAPE_MD);
+
+        let c = &mut gc.colors;
+        c.background = bg;
+        c.foreground = fg;
+        c.muted = surface;
+        c.muted_foreground = fg_muted;
+        c.border = border;
+        c.input = border;
+        c.ring = primary;
+        c.caret = primary;
+        c.selection = primary.opacity(0.25);
+
+        c.primary = primary;
+        c.primary_hover = primary_hover;
+        c.primary_active = primary_active;
+        c.primary_foreground = primary_fg;
+        c.button_primary = primary;
+        c.button_primary_hover = primary_hover;
+        c.button_primary_active = primary_active;
+        c.button_primary_foreground = primary_fg;
+
+        c.secondary = surface_hi;
+        c.secondary_hover = surface_top;
+        c.secondary_active = surface_top;
+        c.secondary_foreground = fg;
+        c.button_secondary = surface_hi;
+        c.button_secondary_hover = surface_top;
+        c.button_secondary_active = surface_top;
+        c.button_secondary_foreground = fg;
+
+        c.accent = theme.primary_container();
+        c.accent_foreground = theme.on_primary_container();
+
+        c.popover = surface;
+        c.popover_foreground = fg;
+        c.list = surface;
+        c.list_hover = surface_hi;
+        c.list_active = theme.primary_container();
+        c.list_active_border = primary;
+        c.list_even = bg;
+        c.list_head = bg;
+
+        c.danger = danger;
+        c.danger_hover = tint(danger, fg, 0.08);
+        c.danger_active = tint(danger, fg, 0.14);
+        c.danger_foreground = fg;
+        c.button_danger = c.danger;
+        c.button_danger_hover = c.danger_hover;
+        c.button_danger_active = c.danger_active;
+        c.button_danger_foreground = c.danger_foreground;
+
+        c.success = success;
+        c.success_hover = tint(success, fg, 0.08);
+        c.success_active = tint(success, fg, 0.14);
+        c.success_foreground = bg;
+        c.button_success = c.success;
+        c.button_success_hover = c.success_hover;
+        c.button_success_active = c.success_active;
+        c.button_success_foreground = c.success_foreground;
+
+        c.warning = warning;
+        c.warning_hover = tint(warning, fg, 0.08);
+        c.warning_active = tint(warning, fg, 0.14);
+        c.warning_foreground = bg;
+
+        c.switch = surface_top;
+        c.switch_thumb = fg;
+        c.slider_bar = primary;
+        c.slider_thumb = fg;
+        c.progress_bar = primary;
+        c.overlay = theme.background().opacity(0.6);
+        c.scrollbar = gpui::transparent_black();
+        c.scrollbar_thumb = fg_muted.opacity(0.35);
+        c.scrollbar_thumb_hover = fg_muted.opacity(0.6);
+    });
 }
 
 pub const SHAPE_XS: f32 = 4.0;
