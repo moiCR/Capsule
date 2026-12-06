@@ -1,8 +1,10 @@
+use crate::StateCell;
 use crate::dbus_util::get_shared_system_conn;
 use futures::StreamExt;
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
 use tokio::time::{Duration, sleep, timeout};
 use zbus::fdo::PropertiesProxy;
 use zbus::names::InterfaceName;
@@ -152,12 +154,14 @@ pub trait BluezObjectManager {
     fn get_managed_objects(&self) -> zbus::Result<BluezObjectsMap>;
 }
 
-#[derive(Clone)]
-pub struct NetworkService {
-    status: Arc<Mutex<NetworkStatus>>,
+struct NetworkInner {
+    status: StateCell<NetworkStatus>,
     scan_leases: Arc<AtomicUsize>,
     scan_notify: Arc<tokio::sync::Notify>,
 }
+
+#[derive(Clone)]
+pub struct NetworkService(Arc<NetworkInner>);
 
 impl Default for NetworkService {
     fn default() -> Self {
@@ -168,37 +172,35 @@ impl Default for NetworkService {
 impl NetworkService {
     pub fn new() -> Self {
         let _guard = crate::tokio_handle().enter();
-        let initial = NetworkStatus::default();
-        let status = Arc::new(Mutex::new(initial));
-        let service = Self {
-            status,
+        let service = Self(Arc::new(NetworkInner {
+            status: StateCell::new(NetworkStatus::default()),
             scan_leases: Arc::new(AtomicUsize::new(0)),
             scan_notify: Arc::new(tokio::sync::Notify::new()),
-        };
+        }));
         service.start_polling();
         service
     }
 
     pub fn acquire_scan_lease(&self) -> NetworkScanLease {
-        self.scan_leases.fetch_add(1, Ordering::AcqRel);
-        self.scan_notify.notify_one();
+        self.0.scan_leases.fetch_add(1, Ordering::AcqRel);
+        self.0.scan_notify.notify_one();
         NetworkScanLease {
-            leases: self.scan_leases.clone(),
-            notify: self.scan_notify.clone(),
+            leases: self.0.scan_leases.clone(),
+            notify: self.0.scan_notify.clone(),
         }
     }
 
     pub fn get_status(&self) -> NetworkStatus {
-        if let Ok(guard) = self.status.lock() {
-            guard.clone()
-        } else {
-            NetworkStatus::default()
-        }
+        (*self.0.status.get()).clone()
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<Arc<NetworkStatus>> {
+        self.0.status.subscribe()
     }
 
     pub fn toggle_wifi(&self) {
         let is_on = self.get_status().wifi_enabled;
-        let status_arc = self.status.clone();
+        let inner = self.0.clone();
         crate::spawn_tokio(async move {
             let _ = tokio::process::Command::new("nmcli")
                 .arg("radio")
@@ -217,16 +219,15 @@ impl NetworkService {
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                && let Ok(mut lock) = status_arc.lock()
             {
-                *lock = new_status;
+                inner.status.set(new_status);
             }
         });
     }
 
     pub fn toggle_bluetooth(&self) {
         let is_on = self.get_status().bluetooth_enabled;
-        let status_arc = self.status.clone();
+        let inner = self.0.clone();
         crate::spawn_tokio(async move {
             let _ = tokio::process::Command::new("bluetoothctl")
                 .arg("power")
@@ -244,18 +245,17 @@ impl NetworkService {
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                && let Ok(mut lock) = status_arc.lock()
             {
-                *lock = new_status;
+                inner.status.set(new_status);
             }
         });
     }
 
     pub fn rescan_wifi(&self) {
-        let status_arc = self.status.clone();
-        if let Ok(mut lock) = status_arc.lock() {
+        let inner = self.0.clone();
+        inner.status.update(|lock| {
             lock.is_scanning_wifi = true;
-        }
+        });
         crate::spawn_tokio(async move {
             let _ = tokio::process::Command::new("nmcli")
                 .arg("dev")
@@ -270,26 +270,26 @@ impl NetworkService {
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                && let Ok(mut lock) = status_arc.lock()
             {
-                *lock = new_status;
-                lock.is_scanning_wifi = false;
+                let mut next = new_status;
+                next.is_scanning_wifi = false;
+                inner.status.set(next);
                 return;
             }
-            if let Ok(mut lock) = status_arc.lock() {
+            inner.status.update(|lock| {
                 lock.is_scanning_wifi = false;
-            }
+            });
         });
     }
 
     pub fn connect_wifi(&self, ssid: &str, password: Option<&str>) {
         let ssid_string = ssid.to_string();
         let pwd_string = password.map(|p| p.to_string());
-        let status_arc = self.status.clone();
-        if let Ok(mut lock) = status_arc.lock() {
+        let inner = self.0.clone();
+        inner.status.update(|lock| {
             lock.connecting_wifi_ssid = Some(ssid_string.clone());
             lock.wifi_error = None;
-        }
+        });
         crate::spawn_tokio(async move {
             let mut cmd = tokio::process::Command::new("nmcli");
             cmd.arg("dev").arg("wifi").arg("connect").arg(&ssid_string);
@@ -321,28 +321,27 @@ impl NetworkService {
             }
 
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) = timeout(
+                && let Ok(mut next) = timeout(
                     Duration::from_secs(3),
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                && let Ok(mut lock) = status_arc.lock()
             {
-                *lock = new_status;
-                lock.connecting_wifi_ssid = None;
-                lock.wifi_error = error_msg;
+                next.connecting_wifi_ssid = None;
+                next.wifi_error = error_msg;
+                inner.status.set(next);
                 return;
             }
-            if let Ok(mut lock) = status_arc.lock() {
+            inner.status.update(|lock| {
                 lock.connecting_wifi_ssid = None;
                 lock.wifi_error = error_msg;
-            }
+            });
         });
     }
 
     pub fn disconnect_wifi(&self, ssid: &str) {
         let ssid_string = ssid.to_string();
-        let status_arc = self.status.clone();
+        let inner = self.0.clone();
         crate::spawn_tokio(async move {
             let _ = tokio::process::Command::new("nmcli")
                 .arg("con")
@@ -358,18 +357,17 @@ impl NetworkService {
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                && let Ok(mut lock) = status_arc.lock()
             {
-                *lock = new_status;
+                inner.status.set(new_status);
             }
         });
     }
 
     pub fn start_bluetooth_scan(&self) {
-        let status_arc = self.status.clone();
-        if let Ok(mut lock) = status_arc.lock() {
+        let inner = self.0.clone();
+        inner.status.update(|lock| {
             lock.is_scanning_bluetooth = true;
-        }
+        });
         crate::spawn_tokio(async move {
             if let Some(conn) = get_shared_system_conn().await
                 && let Ok(adapter) = BluezAdapterProxy::new(&conn).await
@@ -387,31 +385,30 @@ impl NetworkService {
                 if let Ok(adapter) = BluezAdapterProxy::new(&conn).await {
                     let _ = adapter.stop_discovery().await;
                 }
-                if let Ok(new_status) = timeout(
+                if let Ok(mut next) = timeout(
                     Duration::from_secs(2),
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                    && let Ok(mut lock) = status_arc.lock()
                 {
-                    *lock = new_status;
-                    lock.is_scanning_bluetooth = false;
+                    next.is_scanning_bluetooth = false;
+                    inner.status.set(next);
                     return;
                 }
             }
-            if let Ok(mut lock) = status_arc.lock() {
+            inner.status.update(|lock| {
                 lock.is_scanning_bluetooth = false;
-            }
+            });
         });
     }
 
     pub fn connect_bluetooth(&self, mac: &str) {
         let mac_string = mac.to_string();
-        let status_arc = self.status.clone();
-        if let Ok(mut lock) = status_arc.lock() {
+        let inner = self.0.clone();
+        inner.status.update(|lock| {
             lock.connecting_bluetooth_mac = Some(mac_string.clone());
             lock.bluetooth_error = None;
-        }
+        });
         crate::spawn_tokio(async move {
             let _ = tokio::process::Command::new("bluetoothctl")
                 .arg("pair")
@@ -440,28 +437,27 @@ impl NetworkService {
             }
             sleep(Duration::from_millis(500)).await;
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) = timeout(
+                && let Ok(mut next) = timeout(
                     Duration::from_secs(2),
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                && let Ok(mut lock) = status_arc.lock()
             {
-                *lock = new_status;
-                lock.connecting_bluetooth_mac = None;
-                lock.bluetooth_error = error_msg;
+                next.connecting_bluetooth_mac = None;
+                next.bluetooth_error = error_msg;
+                inner.status.set(next);
                 return;
             }
-            if let Ok(mut lock) = status_arc.lock() {
+            inner.status.update(|lock| {
                 lock.connecting_bluetooth_mac = None;
                 lock.bluetooth_error = error_msg;
-            }
+            });
         });
     }
 
     pub fn disconnect_bluetooth(&self, mac: &str) {
         let mac_string = mac.to_string();
-        let status_arc = self.status.clone();
+        let inner = self.0.clone();
         crate::spawn_tokio(async move {
             let _ = tokio::process::Command::new("bluetoothctl")
                 .arg("disconnect")
@@ -475,9 +471,8 @@ impl NetworkService {
                     Self::fetch_status_async(&conn, true, None),
                 )
                 .await
-                && let Ok(mut lock) = status_arc.lock()
             {
-                *lock = new_status;
+                inner.status.set(new_status);
             }
         });
     }
@@ -767,9 +762,7 @@ impl NetworkService {
 
     fn start_polling(&self) {
         let _guard = crate::tokio_handle().enter();
-        let status_arc = self.status.clone();
-        let scan_leases = self.scan_leases.clone();
-        let scan_notify = self.scan_notify.clone();
+        let inner = self.0.clone();
         crate::spawn_tokio(async move {
             let mut nm_stream = None;
             let mut bt_stream = None;
@@ -791,42 +784,39 @@ impl NetworkService {
             }
 
             loop {
-                let is_scanning = status_arc
-                    .lock()
-                    .ok()
-                    .is_some_and(|g| g.is_scanning_wifi || g.is_scanning_bluetooth);
-                let full_scan = scan_leases.load(Ordering::Acquire) > 0 || is_scanning;
+                let current_snapshot = inner.status.get();
+                let is_scanning =
+                    current_snapshot.is_scanning_wifi || current_snapshot.is_scanning_bluetooth;
+                let full_scan = inner.scan_leases.load(Ordering::Acquire) > 0 || is_scanning;
 
-                if let Some(conn) = get_shared_system_conn().await {
-                    let prev_snapshot = status_arc.lock().ok().map(|g| g.clone());
-                    if let Ok(mut status) = timeout(
+                if let Some(conn) = get_shared_system_conn().await
+                    && let Ok(mut next) = timeout(
                         Duration::from_secs(2),
-                        Self::fetch_status_async(&conn, full_scan, prev_snapshot.as_ref()),
+                        Self::fetch_status_async(&conn, full_scan, Some(&current_snapshot)),
                     )
                     .await
-                        && let Ok(mut guard) = status_arc.lock()
-                    {
-                        if status.connecting_wifi_ssid.is_none() {
-                            status.connecting_wifi_ssid = guard.connecting_wifi_ssid.clone();
+                {
+                    inner.status.update(|cur| {
+                        if next.connecting_wifi_ssid.is_none() {
+                            next.connecting_wifi_ssid = cur.connecting_wifi_ssid.clone();
                         }
-                        if status.connecting_bluetooth_mac.is_none() {
-                            status.connecting_bluetooth_mac =
-                                guard.connecting_bluetooth_mac.clone();
+                        if next.connecting_bluetooth_mac.is_none() {
+                            next.connecting_bluetooth_mac = cur.connecting_bluetooth_mac.clone();
                         }
-                        if status.wifi_error.is_none() {
-                            status.wifi_error = guard.wifi_error.clone();
+                        if next.wifi_error.is_none() {
+                            next.wifi_error = cur.wifi_error.clone();
                         }
-                        if status.bluetooth_error.is_none() {
-                            status.bluetooth_error = guard.bluetooth_error.clone();
+                        if next.bluetooth_error.is_none() {
+                            next.bluetooth_error = cur.bluetooth_error.clone();
                         }
-                        if guard.is_scanning_wifi {
-                            status.is_scanning_wifi = true;
+                        if cur.is_scanning_wifi {
+                            next.is_scanning_wifi = true;
                         }
-                        if guard.is_scanning_bluetooth {
-                            status.is_scanning_bluetooth = true;
+                        if cur.is_scanning_bluetooth {
+                            next.is_scanning_bluetooth = true;
                         }
-                        *guard = status;
-                    }
+                        *cur = next;
+                    });
                 }
 
                 let wait_duration = if full_scan {
@@ -837,7 +827,7 @@ impl NetworkService {
 
                 tokio::select! {
                     _ = sleep(wait_duration) => {}
-                    _ = scan_notify.notified() => {}
+                    _ = inner.scan_notify.notified() => {}
                     Some(_) = async {
                         match nm_stream.as_mut() {
                             Some(stream) => stream.next().await,

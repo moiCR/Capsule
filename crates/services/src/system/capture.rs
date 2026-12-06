@@ -1,7 +1,7 @@
+use crate::StateCell;
 use anyhow::{Context, Result};
-use arc_swap::ArcSwap;
 use serde_json::{Map, Value};
-use std::{collections::HashMap, process::Stdio, sync::Arc, time::Duration};
+use std::{collections::HashMap, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncBufReadExt, BufReader},
     process::Command,
@@ -101,15 +101,15 @@ impl CaptureGraph {
     }
 }
 
-pub(super) async fn monitor(status: Arc<ArcSwap<CaptureStatus>>) {
+pub(super) async fn monitor(status: StateCell<CaptureStatus>) {
     loop {
         let _ = monitor_connection(&status).await;
-        status.store(Arc::new(CaptureStatus::default()));
+        status.set(CaptureStatus::default());
         tokio::time::sleep(Duration::from_secs(3)).await;
     }
 }
 
-async fn monitor_connection(status: &ArcSwap<CaptureStatus>) -> Result<()> {
+async fn monitor_connection(status: &StateCell<CaptureStatus>) -> Result<()> {
     let mut child = Command::new("pw-dump")
         .args(["--monitor", "--no-colors", "--raw"])
         .stdout(Stdio::piped())
@@ -129,9 +129,7 @@ async fn monitor_connection(status: &ArcSwap<CaptureStatus>) -> Result<()> {
         }
         let changes = serde_json::from_str(&line)?;
         let next = graph.update(changes);
-        if **status.load() != next {
-            status.store(Arc::new(next));
-        }
+        status.set(next);
     }
     child.wait().await?;
     Ok(())

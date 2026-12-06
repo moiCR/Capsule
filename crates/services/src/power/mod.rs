@@ -1,6 +1,8 @@
+use crate::StateCell;
 use crate::dbus_util::get_shared_system_conn;
-use arc_swap::ArcSwap;
+use futures::StreamExt;
 use std::sync::Arc;
+use tokio::sync::watch;
 use tokio::time::Duration;
 use zbus::fdo::PropertiesProxy;
 use zbus::zvariant::Value;
@@ -75,11 +77,13 @@ impl PowerProfile {
     }
 }
 
-#[derive(Clone)]
-pub struct PowerService {
-    active_profile: Arc<ArcSwap<PowerProfile>>,
-    battery: Arc<ArcSwap<Option<BatteryStatus>>>,
+struct PowerInner {
+    active_profile: StateCell<PowerProfile>,
+    battery: StateCell<Option<BatteryStatus>>,
 }
+
+#[derive(Clone)]
+pub struct PowerService(Arc<PowerInner>);
 
 impl Default for PowerService {
     fn default() -> Self {
@@ -90,10 +94,10 @@ impl Default for PowerService {
 impl PowerService {
     pub fn new() -> Self {
         let _guard = crate::tokio_handle().enter();
-        let service = Self {
-            active_profile: Arc::new(ArcSwap::from_pointee(PowerProfile::Balanced)),
-            battery: Arc::new(ArcSwap::from_pointee(read_system_battery())),
-        };
+        let service = Self(Arc::new(PowerInner {
+            active_profile: StateCell::new(PowerProfile::Balanced),
+            battery: StateCell::new(read_system_battery()),
+        }));
 
         let svc_clone = service.clone();
         crate::spawn_tokio(async move {
@@ -104,57 +108,79 @@ impl PowerService {
     }
 
     pub fn get_active_profile(&self) -> PowerProfile {
-        (**self.active_profile.load()).clone()
+        (*self.0.active_profile.get()).clone()
     }
 
     pub fn get_battery(&self) -> Option<BatteryStatus> {
-        **self.battery.load()
+        *self.0.battery.get()
+    }
+
+    pub fn subscribe_profile(&self) -> watch::Receiver<Arc<PowerProfile>> {
+        self.0.active_profile.subscribe()
+    }
+
+    pub fn subscribe_battery(&self) -> watch::Receiver<Arc<Option<BatteryStatus>>> {
+        self.0.battery.subscribe()
     }
 
     pub fn set_active_profile(&self, profile: PowerProfile) {
-        self.active_profile.store(Arc::new(profile.clone()));
+        self.0.active_profile.set(profile.clone());
 
         crate::spawn_tokio(async move {
-            if let Some(conn) = get_shared_system_conn().await {
-                if let Ok(builder) =
+            if let Some(conn) = get_shared_system_conn().await
+                && let Ok(builder) =
                     PropertiesProxy::builder(&conn).destination("net.hadess.PowerProfiles")
-                {
-                    if let Ok(builder) = builder.path("/net/hadess/PowerProfiles") {
-                        if let Ok(proxy) = builder.build().await {
-                            if let Ok(iface) = "net.hadess.PowerProfiles".try_into() {
-                                let _ = proxy
-                                    .set(iface, "ActiveProfile", Value::from(profile.as_str()))
-                                    .await;
-                            }
-                        }
-                    }
-                }
+                && let Ok(builder) = builder.path("/net/hadess/PowerProfiles")
+                && let Ok(proxy) = builder.build().await
+                && let Ok(iface) = "net.hadess.PowerProfiles".try_into()
+            {
+                let _ = proxy
+                    .set(iface, "ActiveProfile", Value::from(profile.as_str()))
+                    .await;
             }
         });
     }
 
+    async fn refresh_profile(&self, proxy: &PropertiesProxy<'_>) {
+        if let Ok(iface) = "net.hadess.PowerProfiles".try_into()
+            && let Ok(val) = proxy.get(iface, "ActiveProfile").await
+            && let Ok(str_val) = String::try_from(val)
+        {
+            self.0.active_profile.set(PowerProfile::from_str(&str_val));
+        }
+    }
+
     async fn start_polling(&self) {
+        let proxy = if let Some(conn) = get_shared_system_conn().await
+            && let Ok(builder) =
+                PropertiesProxy::builder(&conn).destination("net.hadess.PowerProfiles")
+            && let Ok(builder) = builder.path("/net/hadess/PowerProfiles")
+        {
+            builder.build().await.ok()
+        } else {
+            None
+        };
+
+        let mut profile_stream = match proxy.as_ref() {
+            Some(p) => p.receive_properties_changed().await.ok(),
+            None => None,
+        };
+
         loop {
-            self.battery.store(Arc::new(read_system_battery()));
-            if let Some(conn) = get_shared_system_conn().await {
-                if let Ok(builder) =
-                    PropertiesProxy::builder(&conn).destination("net.hadess.PowerProfiles")
-                {
-                    if let Ok(builder) = builder.path("/net/hadess/PowerProfiles") {
-                        if let Ok(proxy) = builder.build().await {
-                            if let Ok(iface) = "net.hadess.PowerProfiles".try_into() {
-                                if let Ok(val) = proxy.get(iface, "ActiveProfile").await {
-                                    if let Ok(str_val) = String::try_from(val) {
-                                        self.active_profile
-                                            .store(Arc::new(PowerProfile::from_str(&str_val)));
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+            self.0.battery.set(read_system_battery());
+            if let Some(ref p) = proxy {
+                self.refresh_profile(p).await;
             }
-            tokio::time::sleep(Duration::from_secs(3)).await;
+
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(15)) => {}
+                Some(_) = async {
+                    match profile_stream.as_mut() {
+                        Some(stream) => stream.next().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+            }
         }
     }
 }

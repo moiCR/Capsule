@@ -1,8 +1,9 @@
-use arc_swap::ArcSwap;
+use crate::StateCell;
 use serde::Deserialize;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio::sync::watch;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WeatherStatus {
@@ -52,11 +53,13 @@ fn map_weather_code_to_icon(code: u32) -> &'static str {
     }
 }
 
-#[derive(Clone)]
-pub struct WeatherService {
-    status: Arc<ArcSwap<Option<WeatherStatus>>>,
-    started: Arc<AtomicBool>,
+struct WeatherInner {
+    status: StateCell<Option<WeatherStatus>>,
+    started: AtomicBool,
 }
+
+#[derive(Clone)]
+pub struct WeatherService(Arc<WeatherInner>);
 
 impl Default for WeatherService {
     fn default() -> Self {
@@ -66,18 +69,18 @@ impl Default for WeatherService {
 
 impl WeatherService {
     pub fn new() -> Self {
-        Self {
-            status: Arc::new(ArcSwap::from_pointee(None)),
-            started: Arc::new(AtomicBool::new(false)),
-        }
+        Self(Arc::new(WeatherInner {
+            status: StateCell::new(None),
+            started: AtomicBool::new(false),
+        }))
     }
 
     pub fn ensure_started(&self) {
-        if self.started.swap(true, Ordering::AcqRel) {
+        if self.0.started.swap(true, Ordering::AcqRel) {
             return;
         }
 
-        let status_clone = self.status.clone();
+        let inner = self.0.clone();
         crate::spawn_tokio(async move {
             let client = crate::infra::http::shared_client();
 
@@ -108,12 +111,12 @@ impl WeatherService {
                         .and_then(|d| d.value)
                         .unwrap_or_default();
 
-                    status_clone.store(Arc::new(Some(WeatherStatus {
+                    inner.status.set(Some(WeatherStatus {
                         temp_c,
                         description,
                         icon,
                         city,
-                    })));
+                    }));
                 }
 
                 tokio::time::sleep(Duration::from_secs(900)).await;
@@ -123,6 +126,11 @@ impl WeatherService {
 
     pub fn get_status(&self) -> Option<WeatherStatus> {
         self.ensure_started();
-        (**self.status.load()).clone()
+        (*self.0.status.get()).clone()
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<Arc<Option<WeatherStatus>>> {
+        self.ensure_started();
+        self.0.status.subscribe()
     }
 }
