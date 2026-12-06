@@ -22,7 +22,7 @@ impl<T> StateCell<T> {
     }
 
     pub fn set_unchecked(&self, value: T) {
-        let _ = self.tx.send(Arc::new(value));
+        self.tx.send_replace(Arc::new(value));
     }
 
     pub fn subscribe(&self) -> watch::Receiver<Arc<T>> {
@@ -35,7 +35,7 @@ impl<T: PartialEq> StateCell<T> {
         if **self.tx.borrow() == value {
             return false;
         }
-        let _ = self.tx.send(Arc::new(value));
+        self.tx.send_replace(Arc::new(value));
         true
     }
 }
@@ -48,7 +48,7 @@ impl<T: Clone + PartialEq> StateCell<T> {
         if *current == next {
             return false;
         }
-        let _ = self.tx.send(Arc::new(next));
+        self.tx.send_replace(Arc::new(next));
         true
     }
 }
@@ -81,5 +81,11 @@ mod tests {
         assert!(cell.update(|val| *val += 5));
         rx.changed().await.expect("receive update");
         assert_eq!(**rx.borrow(), 25);
+
+        drop(rx);
+        assert!(cell.set(30));
+        assert_eq!(*cell.get(), 30);
+        assert!(cell.update(|val| *val += 1));
+        assert_eq!(*cell.get(), 31);
     }
 }
