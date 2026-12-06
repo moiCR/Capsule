@@ -784,6 +784,7 @@ impl Interactivity {
         Self: Sized,
         T: 'static,
     {
+        self.immediate_external_drag = false;
         let Some(drag_listener) = self.drag_listener.take() else {
             debug_assert!(false, "external_drag_payload must be called after on_drag");
             return;
@@ -800,14 +801,24 @@ impl Interactivity {
                 let value = any_drag.value.clone();
                 let resolver = resolver.clone();
                 move |window, cx| {
-                    let value_ref = value
-                        .downcast_ref::<T>()
-                        .expect("drag value type does not match external payload type");
+                    let value_ref = value.downcast_ref::<T>()?;
                     resolver(value_ref, window, cx)
                 }
             }));
             any_drag
         });
+    }
+
+    /// Resolves an external payload when the drag starts, without waiting to leave the window.
+    /// Call after `on_drag` or `on_drag_alt`, using the dragged value type.
+    pub fn immediate_external_drag_payload<T>(
+        &mut self,
+        resolver: impl Fn(&T, &mut Window, &mut App) -> Option<ExternalDragPayload> + 'static,
+    ) where
+        T: 'static,
+    {
+        self.external_drag_payload(resolver);
+        self.immediate_external_drag = true;
     }
 
     /// Runs `listener` with `true` when the pointer enters this element and with `false` when it leaves.
@@ -2222,6 +2233,21 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Resolves an external payload when the drag starts, without waiting to leave the window.
+    /// The fluent API equivalent to [`Interactivity::immediate_external_drag_payload`].
+    fn immediate_external_drag_payload<T>(
+        mut self,
+        resolver: impl Fn(&T, &mut Window, &mut App) -> Option<ExternalDragPayload> + 'static,
+    ) -> Self
+    where
+        Self: Sized,
+        T: 'static,
+    {
+        self.interactivity()
+            .immediate_external_drag_payload(resolver);
+        self
+    }
+
     /// Registers a resolver for the data to offer the platform when a drag from this element leaves the window.
     ///
     /// The resolver runs at most once per drag, when the pointer leaves the window. Call it after [`on_drag`](Self::on_drag),
@@ -3133,6 +3159,7 @@ pub struct Interactivity {
     pub(crate) click_listeners: Vec<ClickListener>,
     pub(crate) aux_click_listeners: Vec<ClickListener>,
     pub(crate) drag_listener: Option<DragListener>,
+    pub(crate) immediate_external_drag: bool,
     pub(crate) hover_region_listeners: Vec<Box<dyn HoverRegionListener>>,
     /// Resolves a cursor from the current pointer position and this element's bounds.
     pub(crate) cursor_style_resolver: Option<CursorStyleResolver>,
@@ -4040,6 +4067,7 @@ impl Interactivity {
                 window.on_mouse_event({
                     let pending_mouse_down = pending_mouse_down.clone();
                     let hitbox = hitbox.clone();
+                    let immediate_external_drag = self.immediate_external_drag;
                     move |event: &MouseMoveEvent, phase, window, cx| {
                         if disabled {
                             return;
@@ -4064,6 +4092,7 @@ impl Interactivity {
                             let cursor_offset = event.position - hitbox.origin;
                             let drag = listener(cursor_offset, drag_cursor_style, window, cx);
                             cx.start_drag(drag);
+                            cx.active_drag_immediate = immediate_external_drag;
                             pending_mouse_down.take();
                             window.refresh();
                             cx.stop_propagation();
