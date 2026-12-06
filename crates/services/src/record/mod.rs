@@ -1,22 +1,24 @@
 pub mod options;
 pub mod session;
 
-use arc_swap::ArcSwap;
+use crate::StateCell;
 use chrono::Local;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::{Mutex, broadcast};
+use tokio::sync::{Mutex, broadcast, watch};
 
 pub use options::{RecordAudio, RecordBackend, RecordOptions, RecordStatus, RecordTarget};
 use session::{ActiveSession, recorder_command, recorder_signal};
 
-#[derive(Clone)]
-pub struct RecordService {
-    status: Arc<ArcSwap<RecordStatus>>,
-    active_session: Arc<Mutex<Option<ActiveSession>>>,
+struct RecordInner {
+    status: StateCell<RecordStatus>,
+    active_session: Mutex<Option<ActiveSession>>,
     status_tx: broadcast::Sender<RecordStatus>,
 }
+
+#[derive(Clone)]
+pub struct RecordService(Arc<RecordInner>);
 
 impl Default for RecordService {
     fn default() -> Self {
@@ -27,15 +29,15 @@ impl Default for RecordService {
 impl RecordService {
     pub fn new() -> Self {
         let (status_tx, _) = broadcast::channel(16);
-        Self {
-            status: Arc::new(ArcSwap::from_pointee(RecordStatus::Stopped)),
-            active_session: Arc::new(Mutex::new(None)),
+        Self(Arc::new(RecordInner {
+            status: StateCell::new(RecordStatus::Stopped),
+            active_session: Mutex::new(None),
             status_tx,
-        }
+        }))
     }
 
     pub fn get_status(&self) -> RecordStatus {
-        **self.status.load()
+        *self.0.status.get()
     }
 
     pub fn is_recording(&self) -> bool {
@@ -47,16 +49,24 @@ impl RecordService {
     }
 
     pub fn subscribe_status(&self) -> broadcast::Receiver<RecordStatus> {
-        self.status_tx.subscribe()
+        self.0.status_tx.subscribe()
+    }
+
+    pub fn subscribe_status_watch(&self) -> watch::Receiver<Arc<RecordStatus>> {
+        self.0.status.subscribe()
+    }
+
+    fn set_status(&self, status: RecordStatus) {
+        self.0.status.set(status);
+        let _ = self.0.status_tx.send(status);
     }
 
     pub fn mark_stopped(&self) {
-        self.status.store(Arc::new(RecordStatus::Stopped));
-        let _ = self.status_tx.send(RecordStatus::Stopped);
+        self.set_status(RecordStatus::Stopped);
     }
 
     pub fn get_duration_secs(&self) -> u64 {
-        if let Ok(guard) = self.active_session.try_lock()
+        if let Ok(guard) = self.0.active_session.try_lock()
             && let Some(ref session) = *guard
         {
             return session.current_duration().as_secs();
@@ -65,7 +75,7 @@ impl RecordService {
     }
 
     pub async fn get_duration(&self) -> Duration {
-        let guard = self.active_session.lock().await;
+        let guard = self.0.active_session.lock().await;
         if let Some(ref session) = *guard {
             session.current_duration()
         } else {
@@ -74,17 +84,17 @@ impl RecordService {
     }
 
     pub async fn get_output_path(&self) -> Option<PathBuf> {
-        let guard = self.active_session.lock().await;
+        let guard = self.0.active_session.lock().await;
         guard.as_ref().map(|s| s.output_path.clone())
     }
 
     pub async fn get_active_backend(&self) -> Option<RecordBackend> {
-        let guard = self.active_session.lock().await;
+        let guard = self.0.active_session.lock().await;
         guard.as_ref().map(|s| s.backend)
     }
 
     pub async fn start(&self, options: RecordOptions) -> Result<PathBuf, String> {
-        let mut guard = self.active_session.lock().await;
+        let mut guard = self.0.active_session.lock().await;
         if guard.is_some() {
             return Err("Ya hay una grabación en curso".to_string());
         }
@@ -110,17 +120,14 @@ impl RecordService {
 
         let child_pid = session.child_pid;
         *guard = Some(session);
-        self.status.store(Arc::new(RecordStatus::Recording));
-        let _ = self.status_tx.send(RecordStatus::Recording);
+        self.set_status(RecordStatus::Recording);
 
-        let active_clone = self.active_session.clone();
-        let status_clone = self.status.clone();
-        let tx_clone = self.status_tx.clone();
+        let inner = self.0.clone();
 
         crate::spawn_tokio(async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(500)).await;
-                let mut lock = active_clone.lock().await;
+                let mut lock = inner.active_session.lock().await;
                 let Some(session) = lock
                     .as_mut()
                     .filter(|session| session.child_pid == child_pid)
@@ -137,8 +144,8 @@ impl RecordService {
                     {
                         let _ = std::fs::remove_file(socket);
                     }
-                    status_clone.store(Arc::new(RecordStatus::Stopped));
-                    let _ = tx_clone.send(RecordStatus::Stopped);
+                    inner.status.set(RecordStatus::Stopped);
+                    let _ = inner.status_tx.send(RecordStatus::Stopped);
                     break;
                 }
             }
@@ -148,7 +155,7 @@ impl RecordService {
     }
 
     pub async fn stop(&self) -> Result<PathBuf, String> {
-        let mut guard = self.active_session.lock().await;
+        let mut guard = self.0.active_session.lock().await;
         let mut session = guard
             .take()
             .ok_or_else(|| "No hay ninguna grabación en curso".to_string())?;
@@ -195,8 +202,7 @@ impl RecordService {
         if let Some(socket) = &session.ipc_socket_path {
             let _ = std::fs::remove_file(socket);
         }
-        self.status.store(Arc::new(RecordStatus::Stopped));
-        let _ = self.status_tx.send(RecordStatus::Stopped);
+        self.set_status(RecordStatus::Stopped);
         if !success {
             return Err("El grabador terminó con un error al guardar el archivo".into());
         }
@@ -204,7 +210,7 @@ impl RecordService {
     }
 
     pub async fn pause(&self) -> Result<(), String> {
-        let mut guard = self.active_session.lock().await;
+        let mut guard = self.0.active_session.lock().await;
         let session = guard
             .as_mut()
             .ok_or_else(|| "No hay grabación activa".to_string())?;
@@ -222,13 +228,12 @@ impl RecordService {
         if let Some(start) = session.current_segment_start.take() {
             session.accumulated_active_duration += start.elapsed();
         }
-        self.status.store(Arc::new(RecordStatus::Paused));
-        let _ = self.status_tx.send(RecordStatus::Paused);
+        self.set_status(RecordStatus::Paused);
         Ok(())
     }
 
     pub async fn resume(&self) -> Result<(), String> {
-        let mut guard = self.active_session.lock().await;
+        let mut guard = self.0.active_session.lock().await;
         let session = guard
             .as_mut()
             .ok_or_else(|| "No hay grabación activa".to_string())?;
@@ -244,8 +249,7 @@ impl RecordService {
         }
 
         session.current_segment_start = Some(Instant::now());
-        self.status.store(Arc::new(RecordStatus::Recording));
-        let _ = self.status_tx.send(RecordStatus::Recording);
+        self.set_status(RecordStatus::Recording);
         Ok(())
     }
 
@@ -399,8 +403,8 @@ mod tests {
     fn rejected_pause_keeps_recording_state_and_elapsed_time() {
         crate::tokio_handle().block_on(async {
             let service = RecordService::new();
-            service.status.store(Arc::new(RecordStatus::Recording));
-            *service.active_session.lock().await = Some(ActiveSession {
+            service.0.status.set(RecordStatus::Recording);
+            *service.0.active_session.lock().await = Some(ActiveSession {
                 backend: RecordBackend::GpuScreenRecorder,
                 output_path: PathBuf::from("/tmp/fixture.mp4"),
                 ipc_socket_path: Some(PathBuf::from("/tmp/capsule-nonexistent-recorder-ipc.sock")),
@@ -411,7 +415,7 @@ mod tests {
             });
             assert!(service.pause().await.is_err());
             assert_eq!(service.get_status(), RecordStatus::Recording);
-            let guard = service.active_session.lock().await;
+            let guard = service.0.active_session.lock().await;
             assert!(
                 guard
                     .as_ref()

@@ -1,7 +1,8 @@
-use arc_swap::ArcSwap;
+use crate::StateCell;
 use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
 use tokio::time::{Duration, Instant, sleep, timeout};
 use zbus::interface;
 
@@ -21,50 +22,56 @@ pub struct SniItem {
     pub menu_items: Vec<DBusMenuItem>,
 }
 
-#[derive(Clone)]
-pub struct SniHostService {
-    items: Arc<ArcSwap<Vec<SniItem>>>,
-    raw_services: Arc<Mutex<Vec<String>>>,
-    selected_tray_idx: Arc<AtomicIsize>,
+struct SniHostInner {
+    items: StateCell<Vec<SniItem>>,
+    raw_services: Mutex<Vec<String>>,
+    selected_tray_idx: AtomicIsize,
     notify: Arc<tokio::sync::Notify>,
 }
+
+#[derive(Clone)]
+pub struct SniHostService(Arc<SniHostInner>);
 
 impl SniHostService {
     pub fn new() -> Self {
         let _guard = crate::tokio_handle().enter();
         let _ = std::fs::create_dir_all("/tmp/capsule_tray_icons");
-        Self {
-            items: Arc::new(ArcSwap::from_pointee(Vec::new())),
-            raw_services: Arc::new(Mutex::new(Vec::new())),
-            selected_tray_idx: Arc::new(AtomicIsize::new(-1)),
+        Self(Arc::new(SniHostInner {
+            items: StateCell::new(Vec::new()),
+            raw_services: Mutex::new(Vec::new()),
+            selected_tray_idx: AtomicIsize::new(-1),
             notify: Arc::new(tokio::sync::Notify::new()),
-        }
+        }))
     }
 
     pub fn items_arc(&self) -> Arc<Vec<SniItem>> {
-        self.items.load_full()
+        self.0.items.get()
     }
 
     pub fn get_items(&self) -> Vec<SniItem> {
-        self.items.load().as_ref().clone()
+        (*self.0.items.get()).clone()
+    }
+
+    pub fn subscribe_items(&self) -> watch::Receiver<Arc<Vec<SniItem>>> {
+        self.0.items.subscribe()
     }
 
     fn set_items(&self, new: Vec<SniItem>) {
-        self.items.store(Arc::new(new));
+        self.0.items.set(new);
     }
 
     pub fn get_selected_idx(&self) -> Option<usize> {
-        let val = self.selected_tray_idx.load(Ordering::Relaxed);
+        let val = self.0.selected_tray_idx.load(Ordering::Relaxed);
         usize::try_from(val).ok()
     }
 
     pub fn set_selected_idx(&self, idx: Option<usize>) {
         let val = idx.and_then(|i| isize::try_from(i).ok()).unwrap_or(-1);
-        self.selected_tray_idx.store(val, Ordering::Relaxed);
+        self.0.selected_tray_idx.store(val, Ordering::Relaxed);
     }
 
     pub fn activate_item(&self, idx: usize) {
-        let items = self.items.load();
+        let items = self.0.items.get();
         if let Some(item) = items.get(idx) {
             let bus = item.bus_name.clone();
             let path = item.object_path.clone();
@@ -119,8 +126,7 @@ impl SniHostService {
 // ── D-Bus Watcher Server ─────────────────────────────────────────────────────
 
 struct StatusNotifierWatcherServer {
-    raw_services: Arc<Mutex<Vec<String>>>,
-    notify: Arc<tokio::sync::Notify>,
+    inner: Arc<SniHostInner>,
 }
 
 #[interface(name = "org.kde.StatusNotifierWatcher")]
@@ -148,10 +154,10 @@ impl StatusNotifierWatcherServer {
             format!("{}/StatusNotifierItem", service)
         };
 
-        if let Ok(mut items) = self.raw_services.lock() {
+        if let Ok(mut items) = self.inner.raw_services.lock() {
             if !items.contains(&item_path) {
                 items.push(item_path);
-                self.notify.notify_one();
+                self.inner.notify.notify_one();
             }
         }
     }
@@ -160,7 +166,8 @@ impl StatusNotifierWatcherServer {
 
     #[zbus(property)]
     async fn registered_status_notifier_items(&self) -> Vec<String> {
-        self.raw_services
+        self.inner
+            .raw_services
             .lock()
             .map(|g| g.clone())
             .unwrap_or_default()
@@ -179,8 +186,7 @@ impl StatusNotifierWatcherServer {
 
 async fn run_sni_service(host: SniHostService) -> anyhow::Result<()> {
     let server = StatusNotifierWatcherServer {
-        raw_services: host.raw_services.clone(),
-        notify: host.notify.clone(),
+        inner: host.0.clone(),
     };
 
     let connection_res = zbus::connection::Builder::session()?
@@ -228,7 +234,7 @@ async fn run_sni_service(host: SniHostService) -> anyhow::Result<()> {
             .unwrap_or(false);
 
             if !is_alive {
-                if let Ok(mut raw) = host.raw_services.lock() {
+                if let Ok(mut raw) = host.0.raw_services.lock() {
                     raw.retain(|s| s != svc);
                 }
                 item_cache.remove(svc);
@@ -303,11 +309,9 @@ async fn run_sni_service(host: SniHostService) -> anyhow::Result<()> {
             detailed_items.push(item);
         }
 
-        if host.items.load().as_slice() != detailed_items.as_slice() {
-            host.set_items(detailed_items);
-        }
+        host.set_items(detailed_items);
 
-        let _ = timeout(Duration::from_secs(2), host.notify.notified()).await;
+        let _ = timeout(Duration::from_secs(2), host.0.notify.notified()).await;
         sleep(Duration::from_millis(50)).await;
     }
 }
@@ -424,7 +428,8 @@ fn decode_icon_pixmap(value: &zbus::zvariant::Value<'_>) -> Option<image::RgbaIm
 }
 
 async fn fetch_registered_services(_conn: &zbus::Connection, host: &SniHostService) -> Vec<String> {
-    host.raw_services
+    host.0
+        .raw_services
         .lock()
         .map(|g| g.clone())
         .unwrap_or_default()

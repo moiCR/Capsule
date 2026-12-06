@@ -1,13 +1,13 @@
 pub mod dbus;
 
-use crate::ConfigService;
-use arc_swap::ArcSwap;
+use crate::{ConfigService, StateCell};
 use dbus::MediaPlayer2PlayerProxy;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::watch;
 use zbus::Connection;
 use zbus::zvariant::Value;
 
@@ -32,31 +32,39 @@ pub struct MediaTrack {
     pub length_micros: Option<i64>,
 }
 
-#[derive(Clone)]
-pub struct MprisService {
-    players: Arc<ArcSwap<Vec<MediaTrack>>>,
+struct MprisInner {
+    players: StateCell<Vec<MediaTrack>>,
 }
+
+#[derive(Clone)]
+pub struct MprisService(Arc<MprisInner>);
 
 impl MprisService {
     pub fn new(config: ConfigService) -> Self {
         let _guard = crate::tokio_handle().enter();
-        let players = Arc::new(ArcSwap::from_pointee(Vec::new()));
-        let players_clone = players.clone();
+        let inner = Arc::new(MprisInner {
+            players: StateCell::new(Vec::new()),
+        });
+        let inner_clone = inner.clone();
 
         crate::spawn_tokio(async move {
-            run_mpris_listener(players_clone, config).await;
+            run_mpris_listener(inner_clone, config).await;
         });
 
-        Self { players }
+        Self(inner)
     }
 
     pub fn get_current_track(&self) -> MediaTrack {
-        let apps = self.players.load();
+        let apps = self.0.players.get();
         apps.first().cloned().unwrap_or_default()
     }
 
     pub fn get_all_players(&self) -> Arc<Vec<MediaTrack>> {
-        self.players.load_full()
+        self.0.players.get()
+    }
+
+    pub fn subscribe_players(&self) -> watch::Receiver<Arc<Vec<MediaTrack>>> {
+        self.0.players.subscribe()
     }
 
     pub async fn fetch_all_players() -> Vec<MediaTrack> {
@@ -288,12 +296,18 @@ impl Default for MprisService {
     }
 }
 
-async fn run_mpris_listener(players: Arc<ArcSwap<Vec<MediaTrack>>>, config: ConfigService) {
+async fn run_mpris_listener(inner: Arc<MprisInner>, config: ConfigService) {
     loop {
         let allowed = config.get().mpris.players.clone();
         let current_players = poll_all_players_dbus(&allowed).await;
-        players.store(Arc::new(current_players));
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        let is_playing = current_players.iter().any(|p| p.is_playing);
+        inner.players.set(current_players);
+        let delay = if is_playing {
+            Duration::from_millis(500)
+        } else {
+            Duration::from_millis(1500)
+        };
+        tokio::time::sleep(delay).await;
     }
 }
 

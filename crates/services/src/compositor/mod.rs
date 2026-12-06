@@ -3,11 +3,12 @@ pub mod kwin;
 pub mod mangowm;
 pub mod niri;
 
+use crate::StateCell;
 use arc_swap::ArcSwap;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WorkspaceInfo {
@@ -82,30 +83,32 @@ impl CompositorBackend {
     }
 }
 
-#[derive(Clone)]
-pub struct CompositorService {
-    refresh_rate: Arc<ArcSwap<f64>>,
+struct CompositorInner {
+    refresh_rate: StateCell<f64>,
     current_workspace: Arc<ArcSwap<WorkspaceInfo>>,
     workspace_tx: broadcast::Sender<WorkspaceInfo>,
-    active_window: Arc<ArcSwap<ActiveWindowInfo>>,
-    keyboard_layout: Arc<ArcSwap<String>>,
+    active_window: StateCell<ActiveWindowInfo>,
+    keyboard_layout: StateCell<String>,
     compositor: Arc<dyn Compositor>,
     backend: CompositorBackend,
     kwin: Option<kwin::KWin>,
     mango: Option<mangowm::Mango>,
 }
 
+#[derive(Clone)]
+pub struct CompositorService(Arc<CompositorInner>);
+
 impl CompositorService {
     pub async fn logout(&self) -> anyhow::Result<()> {
-        self.compositor.logout().await
+        self.0.compositor.logout().await
     }
 
     pub fn is_kwin(&self) -> bool {
-        self.backend == CompositorBackend::KWin
+        self.0.backend == CompositorBackend::KWin
     }
 
     pub fn new() -> Self {
-        let refresh_rate = Arc::new(ArcSwap::from_pointee(60.0));
+        let refresh_rate = StateCell::new(60.0);
         let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
         let backend = CompositorBackend::detect(
             &desktop,
@@ -129,10 +132,10 @@ impl CompositorService {
         let initial_ws = compositor.get_workspace().unwrap_or_default();
         let current_workspace = Arc::new(ArcSwap::from_pointee(initial_ws));
         let (workspace_tx, _) = broadcast::channel(32);
-        let active_window = Arc::new(ArcSwap::from_pointee(ActiveWindowInfo::default()));
-        let keyboard_layout = Arc::new(ArcSwap::from_pointee("ES".to_string()));
+        let active_window = StateCell::new(ActiveWindowInfo::default());
+        let keyboard_layout = StateCell::new("ES".to_string());
 
-        let service = Self {
+        let service = Self(Arc::new(CompositorInner {
             refresh_rate,
             current_workspace,
             workspace_tx,
@@ -142,10 +145,10 @@ impl CompositorService {
             backend,
             kwin,
             mango,
-        };
+        }));
 
         let service_clone = service.clone();
-        if let Some(backend) = service.mango.clone() {
+        if let Some(backend) = service.0.mango.clone() {
             crate::spawn_tokio(mangowm::run_output_listener(backend));
         }
         crate::spawn_tokio(async move {
@@ -161,7 +164,7 @@ impl CompositorService {
         crate::spawn_tokio(async move {
             loop {
                 if let Some(info) = service_window.fetch_active_window().await {
-                    service_window.active_window.store(Arc::new(info));
+                    service_window.0.active_window.set(info);
                 }
                 tokio::time::sleep(Duration::from_millis(600)).await;
             }
@@ -171,7 +174,7 @@ impl CompositorService {
         crate::spawn_tokio(async move {
             loop {
                 if let Some(layout) = service_kb.fetch_keyboard_layout().await {
-                    service_kb.keyboard_layout.store(Arc::new(layout));
+                    service_kb.0.keyboard_layout.set(layout);
                 }
                 tokio::time::sleep(Duration::from_secs(2)).await;
             }
@@ -181,15 +184,23 @@ impl CompositorService {
     }
 
     pub fn get_active_window(&self) -> ActiveWindowInfo {
-        (**self.active_window.load()).clone()
+        (*self.0.active_window.get()).clone()
+    }
+
+    pub fn subscribe_active_window(&self) -> watch::Receiver<Arc<ActiveWindowInfo>> {
+        self.0.active_window.subscribe()
     }
 
     pub fn get_keyboard_layout(&self) -> String {
-        (**self.keyboard_layout.load()).clone()
+        (*self.0.keyboard_layout.get()).clone()
+    }
+
+    pub fn subscribe_keyboard_layout(&self) -> watch::Receiver<Arc<String>> {
+        self.0.keyboard_layout.subscribe()
     }
 
     pub async fn fetch_active_window(&self) -> Option<ActiveWindowInfo> {
-        match self.backend {
+        match self.0.backend {
             CompositorBackend::Hyprland => {
                 let mut cmd = tokio::process::Command::new("hyprctl");
                 cmd.args(["-j", "activewindow"]);
@@ -243,7 +254,7 @@ impl CompositorService {
     }
 
     pub async fn fetch_keyboard_layout(&self) -> Option<String> {
-        match self.backend {
+        match self.0.backend {
             CompositorBackend::Hyprland => {
                 let mut cmd = tokio::process::Command::new("hyprctl");
                 cmd.args(["-j", "devices"]);
@@ -286,24 +297,24 @@ impl CompositorService {
     }
 
     pub async fn switch_keyboard_layout(&self) {
-        if self.backend == CompositorBackend::Hyprland {
+        if self.0.backend == CompositorBackend::Hyprland {
             let mut cmd = tokio::process::Command::new("hyprctl");
             cmd.args(["switchxkblayout", "all", "next"]);
             let _ = cmd.output().await;
             if let Some(l) = self.fetch_keyboard_layout().await {
-                self.keyboard_layout.store(Arc::new(l));
+                self.0.keyboard_layout.set(l);
             }
         }
     }
 
     pub async fn focused_application(&self) -> Option<String> {
-        if let Some(mango) = &self.mango {
+        if let Some(mango) = &self.0.mango {
             return mango.focused_application().await;
         }
-        if let Some(kwin) = &self.kwin {
+        if let Some(kwin) = &self.0.kwin {
             return kwin.focused_application().await;
         }
-        let mut command = match self.backend {
+        let mut command = match self.0.backend {
             CompositorBackend::Hyprland => {
                 let mut command = tokio::process::Command::new("hyprctl");
                 command.args(["-j", "activewindow"]);
@@ -334,7 +345,7 @@ impl CompositorService {
     }
 
     pub fn get_refresh_rate(&self) -> f64 {
-        **self.refresh_rate.load()
+        *self.0.refresh_rate.get()
     }
 
     pub fn get_frame_duration(&self) -> Duration {
@@ -357,80 +368,83 @@ impl CompositorService {
     }
 
     pub fn get_workspace(&self) -> WorkspaceInfo {
-        (**self.current_workspace.load()).clone()
+        (**self.0.current_workspace.load()).clone()
     }
 
     pub fn on_change_workspace(&self) -> broadcast::Receiver<WorkspaceInfo> {
-        self.workspace_tx.subscribe()
+        self.0.workspace_tx.subscribe()
     }
 
     pub fn request_layer_focus(&self) {
-        self.compositor.request_layer_focus();
+        self.0.compositor.request_layer_focus();
     }
 
     pub fn get_workspaces(&self) -> Vec<WorkspaceInfo> {
-        self.compositor.get_workspaces()
+        self.0.compositor.get_workspaces()
     }
 
     pub fn switch_workspace(&self, id: i64) {
-        self.compositor.switch_workspace(id);
+        self.0.compositor.switch_workspace(id);
     }
 
     async fn run_workspace_events_loop(&self) {
-        if let Some(backend) = &self.mango {
+        if let Some(backend) = &self.0.mango {
             mangowm::run_events_listener(
                 backend.clone(),
-                self.current_workspace.clone(),
-                self.workspace_tx.clone(),
+                self.0.current_workspace.clone(),
+                self.0.workspace_tx.clone(),
             )
             .await;
             return;
         }
-        if let Some(backend) = &self.kwin {
+        if let Some(backend) = &self.0.kwin {
             kwin::run_events_listener(
                 backend.clone(),
-                self.current_workspace.clone(),
-                self.workspace_tx.clone(),
+                self.0.current_workspace.clone(),
+                self.0.workspace_tx.clone(),
             )
             .await;
             return;
         }
-        let compositor = self.compositor.clone();
+        let compositor = self.0.compositor.clone();
         let initial = crate::spawn_blocking(move || compositor.get_workspace())
             .await
             .ok()
             .flatten();
 
         if let Some(ws) = initial {
-            let prev = self.current_workspace.load();
+            let prev = self.0.current_workspace.load();
             if **prev != ws {
-                self.current_workspace.store(Arc::new(ws.clone()));
-                let _ = self.workspace_tx.send(ws);
+                self.0.current_workspace.store(Arc::new(ws.clone()));
+                let _ = self.0.workspace_tx.send(ws);
             }
         }
 
-        if self.backend == CompositorBackend::Hyprland {
+        if self.0.backend == CompositorBackend::Hyprland {
             hyprland::run_events_listener(
-                self.current_workspace.clone(),
-                self.workspace_tx.clone(),
+                self.0.current_workspace.clone(),
+                self.0.workspace_tx.clone(),
             )
             .await;
-        } else if self.backend == CompositorBackend::Niri {
-            niri::run_events_listener(self.current_workspace.clone(), self.workspace_tx.clone())
-                .await;
+        } else if self.0.backend == CompositorBackend::Niri {
+            niri::run_events_listener(
+                self.0.current_workspace.clone(),
+                self.0.workspace_tx.clone(),
+            )
+            .await;
         }
     }
 
     async fn run_polling_loop(&self) {
-        let use_hyprland = self.backend == CompositorBackend::Hyprland;
-        let use_niri = self.backend == CompositorBackend::Niri;
+        let use_hyprland = self.0.backend == CompositorBackend::Hyprland;
+        let use_niri = self.0.backend == CompositorBackend::Niri;
 
         loop {
-            if let Some(backend) = &self.mango {
+            if let Some(backend) = &self.0.mango {
                 backend.refresh().await;
             }
-            let mango = self.mango.clone();
-            let kwin = self.kwin.clone();
+            let mango = self.0.mango.clone();
+            let kwin = self.0.kwin.clone();
             let mut rate = crate::spawn_blocking(move || {
                 std::panic::catch_unwind(|| {
                     if let Some(backend) = mango {
@@ -455,7 +469,7 @@ impl CompositorService {
             }
             let rate = rate.clamp(30.0, 360.0);
 
-            let prev = **self.refresh_rate.load();
+            let prev = *self.0.refresh_rate.get();
             if (prev - rate).abs() > 0.1 {
                 crate::log_info!(
                     "COMPOSITOR",
@@ -463,18 +477,18 @@ impl CompositorService {
                     1000.0 / rate
                 );
             }
-            self.refresh_rate.store(Arc::new(rate));
+            self.0.refresh_rate.set_unchecked(rate);
 
-            let compositor = self.compositor.clone();
+            let compositor = self.0.compositor.clone();
             if let Some(active) = crate::spawn_blocking(move || compositor.get_workspace())
                 .await
                 .ok()
                 .flatten()
             {
-                let prev_ws = self.current_workspace.load();
+                let prev_ws = self.0.current_workspace.load();
                 if **prev_ws != active {
-                    self.current_workspace.store(Arc::new(active.clone()));
-                    let _ = self.workspace_tx.send(active);
+                    self.0.current_workspace.store(Arc::new(active.clone()));
+                    let _ = self.0.workspace_tx.send(active);
                 }
             }
 
@@ -549,7 +563,7 @@ mod tests {
             special_name: None,
         };
 
-        let _ = service.workspace_tx.send(test_ws.clone());
+        let _ = service.0.workspace_tx.send(test_ws.clone());
         let received = rx.recv().await;
         assert_eq!(received.ok(), Some(test_ws));
     }
@@ -567,7 +581,7 @@ mod tests {
         assert!(ms >= 1);
 
         // Test defensive normalization with mHz (144000 mHz = 144 Hz)
-        service.refresh_rate.store(Arc::new(144000.0));
+        service.0.refresh_rate.set_unchecked(144000.0);
         let dur_144 = service.get_frame_duration();
         assert!(
             dur_144.as_micros() >= 6000 && dur_144.as_micros() <= 8000,
@@ -578,7 +592,7 @@ mod tests {
         assert_eq!(ms_144, 7);
 
         // Test safety floor with extreme values
-        service.refresh_rate.store(Arc::new(1_000_000.0));
+        service.0.refresh_rate.set_unchecked(1_000_000.0);
         let dur_floor = service.get_frame_duration();
         assert!(dur_floor.as_micros() >= 2000);
     }
