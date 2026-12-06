@@ -112,8 +112,58 @@ impl DefaultExpandedModule {
         } else if self.refresh.is_none() {
             self.snapshot = Snapshot::read(cx.global::<AppState>(), None);
             let state = cx.global::<AppState>().clone();
-            self.refresh = Some(cx.spawn(async move |this, cx| {
+            let (trigger_tx, mut trigger_rx) = tokio::sync::mpsc::channel::<()>(1);
+            let worker_state = state.clone();
+            services::spawn_tokio(async move {
+                let mut win_rx = worker_state.compositor.subscribe_active_window();
+                let mut mpris_rx = worker_state.mpris.subscribe_players();
+                let mut net_rx = worker_state.network.subscribe();
+                let mut pwr_rx = worker_state.power.subscribe_battery();
+                let mut notif_rx = NotificationStore::global().subscribe();
+                let mut cfg_rx = worker_state.config.subscribe();
+                let mut last_time = Local::now()
+                    .format(worker_state.config.get().ui.clock_format())
+                    .to_string();
+                let mut fallback = tokio::time::interval(Duration::from_secs(1));
+                fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                fallback.reset();
+
+                // Emit initial snapshot resolution including focused application.
+                let _ = trigger_tx.try_send(());
+
                 loop {
+                    let mut should_send = true;
+                    tokio::select! {
+                        _ = trigger_tx.closed() => break,
+                        res = win_rx.changed() => { if res.is_err() { break; } }
+                        res = mpris_rx.changed() => { if res.is_err() { break; } }
+                        res = net_rx.changed() => { if res.is_err() { break; } }
+                        res = pwr_rx.changed() => { if res.is_err() { break; } }
+                        res = notif_rx.changed() => { if res.is_err() { break; } }
+                        change = cfg_rx.recv() => {
+                            if matches!(change, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                                cfg_rx = worker_state.config.subscribe();
+                            }
+                        }
+                        _ = fallback.tick() => {
+                            let now_time = Local::now()
+                                .format(worker_state.config.get().ui.clock_format())
+                                .to_string();
+                            if now_time != last_time {
+                                last_time = now_time;
+                            } else {
+                                should_send = false;
+                            }
+                        }
+                    }
+                    if should_send && trigger_tx.try_send(()).is_err() && trigger_tx.is_closed() {
+                        break;
+                    }
+                }
+            });
+
+            self.refresh = Some(cx.spawn(async move |this, cx| {
+                while trigger_rx.recv().await.is_some() {
                     let compositor = state.compositor.clone();
                     let application =
                         services::spawn_tokio(
@@ -135,7 +185,6 @@ impl DefaultExpandedModule {
                     {
                         break;
                     }
-                    cx.background_executor().timer(Duration::from_secs(1)).await;
                 }
             }));
             cx.notify();

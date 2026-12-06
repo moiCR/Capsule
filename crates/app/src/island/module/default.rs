@@ -108,9 +108,49 @@ impl DefaultModule {
             }
         });
 
-        let refresh_task = cx.spawn(async move |this, cx| {
+        let (trigger_tx, mut trigger_rx) = tokio::sync::mpsc::channel::<()>(1);
+        let service_state = state.clone();
+        services::spawn_tokio(async move {
+            let mut net_rx = service_state.network.subscribe();
+            let mut pwr_rx = service_state.power.subscribe_battery();
+            let mut cfg_rx = service_state.config.subscribe();
+            let mut last_time = Local::now()
+                .format(service_state.config.get().ui.clock_format())
+                .to_string();
+            let mut interval = tokio::time::interval(Duration::from_secs(1));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            interval.reset();
+
             loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
+                let mut should_send = true;
+                tokio::select! {
+                    _ = trigger_tx.closed() => break,
+                    res = net_rx.changed() => { if res.is_err() { break; } }
+                    res = pwr_rx.changed() => { if res.is_err() { break; } }
+                    change = cfg_rx.recv() => {
+                        if matches!(change, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                            cfg_rx = service_state.config.subscribe();
+                        }
+                    }
+                    _ = interval.tick() => {
+                        let now_time = Local::now()
+                            .format(service_state.config.get().ui.clock_format())
+                            .to_string();
+                        if now_time != last_time {
+                            last_time = now_time;
+                        } else {
+                            should_send = false;
+                        }
+                    }
+                }
+                if should_send && trigger_tx.try_send(()).is_err() && trigger_tx.is_closed() {
+                    break;
+                }
+            }
+        });
+
+        let refresh_task = cx.spawn(async move |this, cx| {
+            while trigger_rx.recv().await.is_some() {
                 if this
                     .update(cx, |module: &mut Self, cx| {
                         let state = cx.global::<AppState>();

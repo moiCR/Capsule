@@ -44,6 +44,8 @@ pub struct DashboardModule {
     pub dragging_volume: bool,
     pub dragging_input_volume: bool,
     pub dragging_brightness: bool,
+    network_scan_lease: Option<services::NetworkScanLease>,
+    _reactive_task: Option<Task<()>>,
     focus: FocusHandle,
 }
 
@@ -67,8 +69,49 @@ impl DashboardModule {
             dragging_volume: false,
             dragging_input_volume: false,
             dragging_brightness: false,
+            network_scan_lease: None,
+            _reactive_task: None,
             focus: cx.focus_handle(),
         }
+    }
+
+    pub fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
+        if !active {
+            self.network_scan_lease = None;
+            self._reactive_task = None;
+            return;
+        }
+        if self.network_scan_lease.is_some() || !cx.has_global::<AppState>() {
+            return;
+        }
+        let state = cx.global::<AppState>().clone();
+        self.network_scan_lease = Some(state.network.acquire_scan_lease());
+
+        let (trigger_tx, mut trigger_rx) = tokio::sync::mpsc::channel::<()>(1);
+        services::spawn_tokio(async move {
+            let mut net_rx = state.network.subscribe();
+            let mut sys_rx = state.system.subscribe_status();
+            let mut pwr_rx = state.power.subscribe_battery();
+            loop {
+                tokio::select! {
+                    _ = trigger_tx.closed() => break,
+                    res = net_rx.changed() => { if res.is_err() { break; } }
+                    res = sys_rx.changed() => { if res.is_err() { break; } }
+                    res = pwr_rx.changed() => { if res.is_err() { break; } }
+                }
+                if trigger_tx.try_send(()).is_err() && trigger_tx.is_closed() {
+                    break;
+                }
+            }
+        });
+
+        self._reactive_task = Some(cx.spawn(async move |this, cx| {
+            while trigger_rx.recv().await.is_some() {
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        }));
     }
 
     pub fn reset(&mut self, cx: &mut Context<Self>) {

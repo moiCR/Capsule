@@ -282,7 +282,10 @@ impl SharedPanelManager {
     pub fn prepare_module(&mut self, module: SharedPanelModule, cx: &mut App) {
         match module {
             SharedPanelModule::Dashboard => {
-                self.dashboard.update(cx, |m, cx| m.reset(cx));
+                self.dashboard.update(cx, |m, cx| {
+                    m.reset(cx);
+                    m.set_active(true, cx);
+                });
             }
             SharedPanelModule::Tray(idx) => {
                 self.tray.update(cx, |m, _| m.index = idx);
@@ -333,6 +336,11 @@ impl SharedPanelManager {
             compute_target_position(anchor_x, target_size.width, self.screen_width, is_notif);
 
         if self.is_open {
+            if self.active_module == Some(SharedPanelModule::Dashboard)
+                && module != SharedPanelModule::Dashboard
+            {
+                self.dashboard.update(cx, |m, cx| m.set_active(false, cx));
+            }
             self.old_module = self.active_module;
             self.active_module = Some(module);
             if let Some(ref mut anim) = self.animator {
@@ -383,10 +391,11 @@ impl SharedPanelManager {
         }
         self.is_open = false;
         self.power.update(cx, |m, _| m.cancel_hold());
-        self.dashboard.update(cx, |m, _| {
+        self.dashboard.update(cx, |m, cx| {
             m.dragging_volume = false;
             m.dragging_input_volume = false;
             m.dragging_brightness = false;
+            m.set_active(false, cx);
         });
         if let Some(ref mut anim) = self.animator {
             anim.request_close();

@@ -75,6 +75,7 @@ pub(crate) struct DashboardModule {
     dragging_seek: bool,
     focus: FocusHandle,
     _refresh: Option<Task<()>>,
+    network_scan_lease: Option<services::NetworkScanLease>,
     _theme: Subscription,
     action_task: Option<Task<()>>,
 }
@@ -103,6 +104,7 @@ impl DashboardModule {
             dragging_seek: false,
             focus: cx.focus_handle(),
             _refresh: None,
+            network_scan_lease: None,
             _theme: cx.observe_global::<Theme>(|_, cx| cx.notify()),
             action_task: None,
         }
@@ -112,12 +114,47 @@ impl DashboardModule {
         if self.active != active {
             self.active = active;
             if active {
+                let state = cx.global::<AppState>().clone();
+                self.network_scan_lease = Some(state.network.acquire_scan_lease());
                 self.refresh_snapshot(cx);
-                self._refresh = Some(cx.spawn(async move |this, cx| {
+
+                let (trigger_tx, mut trigger_rx) = tokio::sync::mpsc::channel::<()>(1);
+                services::spawn_tokio(async move {
+                    let mut net_rx = state.network.subscribe();
+                    let mut sys_rx = state.system.subscribe_status();
+                    let mut pwr_rx = state.power.subscribe_battery();
+                    let mut mpris_rx = state.mpris.subscribe_players();
+                    let mut tray_rx = state.sni_host.subscribe_items();
+                    let mut notif_rx = NotificationStore::global().subscribe();
+                    let mut cfg_rx = state.config.subscribe();
+                    let mut fallback = tokio::time::interval(Duration::from_secs(1));
+                    fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                    fallback.reset();
+
                     loop {
-                        cx.background_executor()
-                            .timer(Duration::from_millis(250))
-                            .await;
+                        tokio::select! {
+                            _ = trigger_tx.closed() => break,
+                            res = net_rx.changed() => { if res.is_err() { break; } }
+                            res = sys_rx.changed() => { if res.is_err() { break; } }
+                            res = pwr_rx.changed() => { if res.is_err() { break; } }
+                            res = mpris_rx.changed() => { if res.is_err() { break; } }
+                            res = tray_rx.changed() => { if res.is_err() { break; } }
+                            res = notif_rx.changed() => { if res.is_err() { break; } }
+                            change = cfg_rx.recv() => {
+                                if matches!(change, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+                                    cfg_rx = state.config.subscribe();
+                                }
+                            }
+                            _ = fallback.tick() => {}
+                        }
+                        if trigger_tx.try_send(()).is_err() && trigger_tx.is_closed() {
+                            break;
+                        }
+                    }
+                });
+
+                self._refresh = Some(cx.spawn(async move |this, cx| {
+                    while trigger_rx.recv().await.is_some() {
                         if this
                             .update(cx, |module: &mut Self, cx| module.refresh_snapshot(cx))
                             .is_err()
@@ -127,6 +164,7 @@ impl DashboardModule {
                     }
                 }));
             } else {
+                self.network_scan_lease = None;
                 self._refresh = None;
                 self._media_animation = None;
             }

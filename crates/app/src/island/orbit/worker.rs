@@ -16,7 +16,8 @@ pub(super) fn start(
         let mut fallback = tokio::time::interval(Duration::from_secs(2));
         fallback.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         fallback.reset();
-        let mut refresh_usage = false;
+        let mut refresh_usage = *enabled.borrow_and_update();
+        let mut _usage_lease = refresh_usage.then(|| system.acquire_usage_lease());
         let mut usage = services::system::UsageStatus::default();
         loop {
             if refresh_usage && *enabled.borrow_and_update() {
@@ -53,7 +54,14 @@ pub(super) fn start(
                 result = enabled.changed() => {
                     if result.is_err() { break; }
                     refresh_usage = *enabled.borrow();
-                    if !refresh_usage { system.reset_usage_sample().await; }
+                    if refresh_usage {
+                        if _usage_lease.is_none() {
+                            _usage_lease = Some(system.acquire_usage_lease());
+                        }
+                    } else {
+                        _usage_lease = None;
+                        system.reset_usage_sample().await;
+                    }
                 },
             }
         }

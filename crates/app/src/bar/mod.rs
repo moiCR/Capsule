@@ -9,13 +9,22 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use chrono::Local;
 use gpui::prelude::*;
 use gpui::{
     AnyWindowHandle, ColorExt, Context, FocusHandle, IntoElement, Pixels, Render, Subscription,
     Task, Window, div, px,
 };
-use services::{AppState, WorkspaceInfo};
+use services::{AppState, BarWidgetId, WorkspaceInfo};
 use ui::theme::Theme;
+
+fn bar_uses_resources(state: &AppState) -> bool {
+    let cfg = state.config.get();
+    let bar = &cfg.ui.bar;
+    bar.left.contains(&BarWidgetId::Resources)
+        || bar.center.contains(&BarWidgetId::Resources)
+        || bar.right.contains(&BarWidgetId::Resources)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BarLocation {
@@ -45,7 +54,8 @@ pub struct Bar {
     pub polkit: gpui::Entity<popups::polkit::BarPolkit>,
     pub focus_handle: FocusHandle,
     _subscriptions: Vec<Subscription>,
-    _clock_task: Option<Task<()>>,
+    _reactive_task: Option<Task<()>>,
+    _usage_lease: Option<services::UsageLease>,
     _config_task: Option<Task<()>>,
     _workspace_task: Option<Task<()>>,
     _polkit_task: Option<Task<()>>,
@@ -53,6 +63,20 @@ pub struct Bar {
 }
 
 impl Bar {
+    pub fn sync_usage_lease(&mut self, cx: &gpui::App) {
+        let Some(state) = cx.try_global::<AppState>() else {
+            self._usage_lease = None;
+            return;
+        };
+        if bar_uses_resources(state) {
+            if self._usage_lease.is_none() {
+                self._usage_lease = Some(state.system.acquire_usage_lease());
+            }
+        } else {
+            self._usage_lease = None;
+        }
+    }
+
     pub fn new(
         location: BarLocation,
         window_handle: AnyWindowHandle,
@@ -69,20 +93,90 @@ impl Bar {
             (WorkspaceInfo::default(), Vec::new())
         };
 
-        let clock_task = cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |_, cx| cx.notify()).is_err() {
-                    break;
+        let usage_lease = cx
+            .try_global::<AppState>()
+            .filter(|state| bar_uses_resources(state))
+            .map(|state| state.system.acquire_usage_lease());
+
+        let reactive_task = if let Some(state) = cx.try_global::<AppState>().cloned() {
+            let (trigger_tx, mut trigger_rx) = tokio::sync::mpsc::channel::<()>(1);
+            services::spawn_tokio(async move {
+                let mut sys_rx = state.system.subscribe_status();
+                let mut usage_rx = state.system.subscribe_usage();
+                let mut net_rx = state.network.subscribe();
+                let mut pwr_rx = state.power.subscribe_battery();
+                let mut mpris_rx = state.mpris.subscribe_players();
+                let mut tray_rx = state.sni_host.subscribe_items();
+                let mut weather_rx = state.weather.subscribe();
+                let mut win_rx = state.compositor.subscribe_active_window();
+                let mut kbd_rx = state.compositor.subscribe_keyboard_layout();
+                let mut rec_rx = state.record.subscribe_status_watch();
+                let mut last_time = Local::now()
+                    .format(state.config.get().ui.clock_format())
+                    .to_string();
+                let mut clock_tick = tokio::time::interval(Duration::from_secs(1));
+                clock_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                clock_tick.reset();
+
+                loop {
+                    let mut should_send = true;
+                    tokio::select! {
+                        _ = trigger_tx.closed() => break,
+                        res = sys_rx.changed() => { if res.is_err() { break; } }
+                        res = usage_rx.changed() => { if res.is_err() { break; } }
+                        res = net_rx.changed() => { if res.is_err() { break; } }
+                        res = pwr_rx.changed() => { if res.is_err() { break; } }
+                        res = mpris_rx.changed() => { if res.is_err() { break; } }
+                        res = tray_rx.changed() => { if res.is_err() { break; } }
+                        res = weather_rx.changed() => { if res.is_err() { break; } }
+                        res = win_rx.changed() => { if res.is_err() { break; } }
+                        res = kbd_rx.changed() => { if res.is_err() { break; } }
+                        res = rec_rx.changed() => { if res.is_err() { break; } }
+                        _ = clock_tick.tick() => {
+                            let now_time = Local::now()
+                                .format(state.config.get().ui.clock_format())
+                                .to_string();
+                            if now_time != last_time {
+                                last_time = now_time;
+                            } else {
+                                should_send = false;
+                            }
+                        }
+                    }
+                    if should_send && trigger_tx.try_send(()).is_err() && trigger_tx.is_closed() {
+                        break;
+                    }
                 }
-            }
-        });
+            });
+            Some(cx.spawn(async move |this, cx| {
+                while trigger_rx.recv().await.is_some() {
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }))
+        } else {
+            Some(cx.spawn(async move |this, cx| {
+                loop {
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                        break;
+                    }
+                }
+            }))
+        };
 
         let config_task = if cx.has_global::<AppState>() {
             let mut rx = cx.global::<AppState>().config.subscribe();
             Some(cx.spawn(async move |this, cx| {
                 while rx.recv().await.is_ok() {
-                    if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    if this
+                        .update(cx, |bar, cx| {
+                            bar.sync_usage_lease(cx);
+                            cx.notify();
+                        })
+                        .is_err()
+                    {
                         break;
                     }
                 }
@@ -190,7 +284,8 @@ impl Bar {
             polkit,
             focus_handle,
             _subscriptions: subscriptions,
-            _clock_task: Some(clock_task),
+            _reactive_task: reactive_task,
+            _usage_lease: usage_lease,
             _config_task: config_task,
             _workspace_task: workspace_task,
             _polkit_task: polkit_task,
