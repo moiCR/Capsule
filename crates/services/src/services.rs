@@ -42,6 +42,7 @@ pub use config::{
 };
 pub use emoji::{EmojiItem, EmojiService};
 pub use idle::{IdleEvent, IdleService};
+pub use infra::state_cell::StateCell;
 pub use ipc::{
     IpcCommand, IpcMessage, IpcSubscriber, decode_command, pop_ipc_command, push_ipc_command,
     wait_for_ipc_command,
