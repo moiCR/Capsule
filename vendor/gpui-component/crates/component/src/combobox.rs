@@ -13,7 +13,7 @@ pub use crate::select::Caret;
 
 use crate::ThemeStyled as _;
 use crate::{
-    ActiveTheme, Disableable, ElementExt as _, Icon, IconName, IndexPath, Sizable, Size,
+    ActiveTheme, ElementExt as _, Icon, IconName, IndexPath, Sizable, Size,
     StyleSized, StyledExt, h_flex,
     input::{clear_button, input_style},
     list::{List, ListState},
@@ -642,7 +642,7 @@ where
             clear_button(cx)
                 .map(|this| {
                     if disabled {
-                        this.disabled(true)
+                        crate::Disableable::disabled(this, true)
                     } else {
                         this.on_click(cx.listener(Self::clean))
                     }

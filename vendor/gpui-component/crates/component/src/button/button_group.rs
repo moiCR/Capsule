@@ -59,7 +59,8 @@ impl ButtonGroup {
 
     /// Adds a button as a child to the ButtonGroup.
     pub fn child(mut self, child: Button) -> Self {
-        self.children.push(child.disabled(self.disabled));
+        self.children
+            .push(crate::Disableable::disabled(child, self.disabled));
         self
     }
 

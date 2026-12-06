@@ -214,7 +214,7 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-gpui_ce_parley = { version = "0.3.0", default-features = false }
+gpui_ce_parley.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 indoc = "2"
 

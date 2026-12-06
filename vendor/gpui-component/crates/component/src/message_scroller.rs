@@ -8,7 +8,7 @@ use gpui::{
 };
 use gpui_base::motion::{Transition, transition};
 
-use crate::{ActiveTheme as _, Disableable as _, IconName, button::Button};
+use crate::{ActiveTheme as _, IconName, button::Button};
 use crate::{
     button::ButtonVariants as _,
     scroll::{ScrollableElement as _, ScrollableMask},
@@ -439,7 +439,9 @@ impl RenderOnce for MessageScroller {
                                 .when_some(jump_button_renderer, |button, renderer| {
                                     renderer(button)
                                 })
-                                .when(!show_jump_button, |button| button.disabled(true)),
+                                .when(!show_jump_button, |button| {
+                                    crate::Disableable::disabled(button, true)
+                                }),
                         ),
                 )
             })

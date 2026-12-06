@@ -48,14 +48,21 @@ pub(crate) fn init(cx: &mut App) {
         });
     });
 
-    cx.register_inspector_element(|window, cx| {
-        let div_inspector = cx.new(|cx| DivInspector::new(window, cx));
-        move |id, state: &DivInspectorState, window, cx| {
-            div_inspector.update(cx, |this, cx| {
-                this.update_inspected_element(id, state.clone(), window, cx);
-                this.render(window, cx).into_any_element()
-            })
-        }
+    let div_inspectors: Rc<std::cell::RefCell<HashMap<gpui::WindowId, Entity<DivInspector>>>> =
+        Rc::new(std::cell::RefCell::new(HashMap::new()));
+    cx.register_inspector_element(move |id, state: &DivInspectorState, window, cx| {
+        let window_id = window.window_handle().window_id();
+        let div_inspector = {
+            let mut inspectors = div_inspectors.borrow_mut();
+            inspectors
+                .entry(window_id)
+                .or_insert_with(|| cx.new(|cx| DivInspector::new(window, cx)))
+                .clone()
+        };
+        div_inspector.update(cx, |this, cx| {
+            this.update_inspected_element(id, state.clone(), window, cx);
+            this.render(window, cx).into_any_element()
+        })
     });
 
     cx.set_inspector_renderer(Box::new(render_inspector));

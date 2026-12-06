@@ -58,14 +58,15 @@ story = { path = "crates/story" }
 
 # GPUI CE is published to crates.io as `gpui-ce` with its platform, web and
 # macros split into sibling crates.
-gpui = { package = "gpui-ce", version = "=0.3.0" }
-gpui_platform = { package = "gpui_ce_platform", version = "=0.3.0", features = [
+gpui = { package = "gpui-ce", path = "../gpui-ce/crates/gpui" }
+gpui_platform = { package = "gpui_ce_platform", path = "../gpui-ce/crates/gpui_platform", features = [
   "font-kit",
   "x11",
   "wayland",
 ] }
-gpui_web = { package = "gpui_ce_web", version = "=0.3.0" }
-gpui_macros = { package = "gpui_ce_macros", version = "=0.3.0" }
+gpui_web = { package = "gpui_ce_web", path = "../gpui-ce/crates/gpui_web" }
+gpui_macros = { package = "gpui_ce_macros", path = "../gpui-ce/crates/gpui_macros" }
+gpui_ce_parley = { path = "../gpui-ce/crates/gpui_ce_parley", default-features = false }
 sum-tree = { version = "0.2.0", package = "zed-sum-tree" }
 reqwest = { version = "0.12.15-zed", package = "zed-reqwest", default-features = false, features = [
   "charset",

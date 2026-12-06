@@ -561,7 +561,7 @@ impl InputGroupButton {
             .style()
             .clone();
         self.button
-            .when(disabled, |this| this.disabled(true))
+            .when(disabled, |this| crate::Disableable::disabled(this, true))
             .map(|this| {
                 if compact {
                     this.with_size(Size::Medium)
@@ -615,7 +615,7 @@ impl ButtonVariants for InputGroupButton {
 
 impl Disableable for InputGroupButton {
     fn disabled(mut self, disabled: bool) -> Self {
-        self.button = self.button.disabled(disabled);
+        self.button = crate::Disableable::disabled(self.button, disabled);
         self
     }
 }

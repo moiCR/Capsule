@@ -10,7 +10,7 @@ use rust_i18n::t;
 
 use crate::ThemeStyled as _;
 use crate::{
-    ActiveTheme, Disableable, ElementExt as _, Icon, IconName, IndexPath, Sizable, Size,
+    ActiveTheme, ElementExt as _, Icon, IconName, IndexPath, Sizable, Size,
     StyleSized, StyledExt,
     actions::Cancel,
     h_flex,
@@ -585,7 +585,7 @@ where
                                 .when(show_clean, |this| {
                                     this.child(clear_button(cx).map(|this| {
                                         if self.state.disabled {
-                                            this.disabled(true)
+                                            crate::Disableable::disabled(this, true)
                                         } else {
                                             this.on_click(cx.listener(Self::clean))
                                         }
