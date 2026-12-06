@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, App, Bounds, ColorExt, Div, DurationWithEasing, ElementId, FontWeight, IntoElement,
-    ParentElement, Pixels, Styled, Window, div, prelude::*, px, svg,
+    AnyElement, App, ColorExt, Div, DurationWithEasing, ElementId, FontWeight, IntoElement,
+    ParentElement, Styled, Window, div, prelude::*, px, svg,
 };
 use ui::components::{Button, ButtonSize, ButtonVariant, Slider, SliderVariant, Switch};
 use ui::theme::Theme;
@@ -342,46 +342,4 @@ pub fn segmented_selector<T: PartialEq + Clone + 'static>(
     }
 
     container
-}
-
-pub fn compute_dropdown_placement(
-    scroll_bounds: Bounds<Pixels>,
-    trigger_bounds: (f32, f32),
-    fallback_local: (f32, f32),
-    item_count: usize,
-) -> (bool, f32) {
-    let scroll_top: f32 = scroll_bounds.top().into();
-    let scroll_bottom: f32 = scroll_bounds.bottom().into();
-
-    let (viewport_top, viewport_bottom) = if scroll_bottom > scroll_top {
-        (scroll_top, scroll_bottom)
-    } else {
-        (0.0, 560.0)
-    };
-
-    let (trigger_top, trigger_bottom) = if trigger_bounds.1 > trigger_bounds.0 {
-        (trigger_bounds.0, trigger_bounds.1)
-    } else {
-        (
-            viewport_top + fallback_local.0,
-            viewport_top + fallback_local.1,
-        )
-    };
-
-    let margin = 12.0;
-    let space_above = (trigger_top - viewport_top - margin).max(0.0);
-    let space_below = (viewport_bottom - trigger_bottom - margin).max(0.0);
-
-    let desired_height = (item_count as f32 * 32.0 + 14.0).clamp(40.0, 220.0);
-
-    let (open_upwards, available_space) = if space_below >= desired_height {
-        (false, space_below)
-    } else if space_above >= desired_height || space_above > space_below {
-        (true, space_above)
-    } else {
-        (false, space_below)
-    };
-
-    let max_height = available_space.clamp(48.0, 220.0);
-    (open_upwards, max_height)
 }

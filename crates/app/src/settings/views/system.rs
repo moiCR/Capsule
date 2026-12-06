@@ -1,13 +1,11 @@
-use std::cell::Cell;
-use std::rc::Rc;
-
 use gpui::{
-    AnyElement, App, ColorExt, Context, DurationWithEasing, ElementId, FontWeight,
-    InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement, Styled, Window,
-    div, ease_in_out, millis, px, svg,
+    AnyElement, App, AppContext as _, ColorExt, Context, DurationWithEasing, ElementId, Entity,
+    FontWeight, InteractiveElement, IntoElement, ParentElement, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, ease_in_out, millis, px, svg,
 };
+use gpui_component::IndexPath;
+use gpui_component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use services::{AppState, PowerProfile};
-use ui::components::select::{Select, SelectItem};
 use ui::theme::Theme;
 
 use super::SettingsView;
@@ -22,16 +20,96 @@ fn text(key: &str, cx: &App) -> String {
     }
 }
 
+#[derive(Clone)]
+struct LanguageSelectItem {
+    name: SharedString,
+    target_file: String,
+}
+
+impl SelectItem for LanguageSelectItem {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.name.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.target_file
+    }
+
+    fn render(&self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.global::<Theme>();
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                svg()
+                    .path("languages.svg")
+                    .size(px(14.0))
+                    .text_color(theme.accent()),
+            )
+            .child(self.name.clone())
+    }
+}
+
 pub struct SystemView {
-    is_lang_open: bool,
-    lang_cell: Rc<Cell<(f32, f32)>>,
+    lang_select: Entity<SelectState<SearchableVec<LanguageSelectItem>>>,
+    _lang_subscription: Subscription,
 }
 
 impl SystemView {
-    pub fn new() -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
+        let languages = if cx.has_global::<AppState>() {
+            cx.global::<AppState>().language.list_languages()
+        } else {
+            Vec::new()
+        };
+
+        let mut selected_ix = None;
+        let items: Vec<LanguageSelectItem> = languages
+            .iter()
+            .enumerate()
+            .map(|(ix, lang)| {
+                if lang.is_current {
+                    selected_ix = Some(IndexPath::new(ix));
+                }
+                let target_file = lang
+                    .path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&lang.code)
+                    .to_string();
+                LanguageSelectItem {
+                    name: lang.name.clone().into(),
+                    target_file,
+                }
+            })
+            .collect();
+
+        let lang_select =
+            cx.new(|cx| SelectState::new(SearchableVec::new(items), selected_ix, window, cx));
+        let lang_subscription = cx.subscribe(
+            &lang_select,
+            |_, _, event: &SelectEvent<SearchableVec<LanguageSelectItem>>, cx| {
+                if let SelectEvent::Confirm(Some(target_file)) = event {
+                    if cx.has_global::<AppState>() {
+                        let app_state = cx.global::<AppState>();
+                        let _ = app_state.language.set_language(target_file);
+                        let target = target_file.clone();
+                        let _ = app_state
+                            .config
+                            .update(|cfg| cfg.ui.language = target.clone());
+                    }
+                    cx.notify();
+                }
+            },
+        );
+
         Self {
-            is_lang_open: false,
-            lang_cell: Rc::new(Cell::new((0.0, 0.0))),
+            lang_select,
+            _lang_subscription: lang_subscription,
         }
     }
 }
@@ -48,12 +126,6 @@ impl SettingsView for SystemView {
             cx.global::<AppState>().power.get_active_profile()
         } else {
             PowerProfile::Balanced
-        };
-
-        let languages = if cx.has_global::<AppState>() {
-            cx.global::<AppState>().language.list_languages()
-        } else {
-            Vec::new()
         };
 
         // 1. Power Profile Selector
@@ -146,70 +218,11 @@ impl SettingsView for SystemView {
         }
 
         // 2. Language Selector
-        let current_lang = languages.iter().find(|l| l.is_current);
         let placeholder = text("settings.select_language", cx);
-        let display_name = if let Some(lang) = current_lang {
-            lang.name.clone()
-        } else {
-            placeholder.clone()
-        };
-
-        let mut lang_select = Select::new("system-lang-select")
+        let lang_select = Select::new(&self.lang_select)
             .placeholder(placeholder)
-            .selected_label(display_name)
-            .icon(
-                svg()
-                    .path("languages.svg")
-                    .size(px(16.0))
-                    .text_color(theme.accent()),
-            )
-            .is_open(self.is_lang_open)
-            .width(220.0)
-            .track_bounds(self.lang_cell.clone())
-            .on_toggle(cx.listener(|this, _, _, cx| {
-                if let Some(view) = this.view_as_mut::<SystemView>() {
-                    view.is_lang_open = !view.is_lang_open;
-                }
-                cx.notify();
-            }));
-
-        for lang in &languages {
-            let is_selected = lang.is_current;
-            let target_file = lang
-                .path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or(&lang.code)
-                .to_string();
-
-            let item = SelectItem::new(format!("lang-{}", lang.code), lang.name.clone())
-                .selected(is_selected)
-                .icon(
-                    svg()
-                        .path("languages.svg")
-                        .size(px(14.0))
-                        .text_color(if is_selected {
-                            theme.accent()
-                        } else {
-                            theme.foreground_muted()
-                        }),
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if cx.has_global::<AppState>() {
-                        let app_state = cx.global::<AppState>();
-                        let _ = app_state.language.set_language(&target_file);
-                        let _ = app_state
-                            .config
-                            .update(|cfg| cfg.ui.language = target_file.clone());
-                    }
-                    if let Some(view) = this.view_as_mut::<SystemView>() {
-                        view.is_lang_open = false;
-                    }
-                    cx.notify();
-                }));
-
-            lang_select = lang_select.item(item);
-        }
+            .w(px(220.0))
+            .menu_width(px(220.0));
 
         div()
             .flex()

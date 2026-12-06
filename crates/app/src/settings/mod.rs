@@ -51,10 +51,10 @@ impl Settings {
             (SettingsTab::Appearance, Box::new(AppearanceView::new())),
             (SettingsTab::Island, Box::new(IslandView::new())),
             (SettingsTab::Bar, Box::new(BarView::new())),
-            (SettingsTab::Apps, Box::new(AppsView::new())),
+            (SettingsTab::Apps, Box::new(AppsView::new(window, cx))),
             (SettingsTab::Media, Box::new(MediaView::new())),
             (SettingsTab::LockScreen, Box::new(LockScreenView::new())),
-            (SettingsTab::System, Box::new(SystemView::new())),
+            (SettingsTab::System, Box::new(SystemView::new(window, cx))),
             (SettingsTab::Record, Box::new(RecordView::new())),
         ];
 

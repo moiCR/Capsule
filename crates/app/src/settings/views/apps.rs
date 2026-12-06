@@ -1,11 +1,12 @@
-use std::cell::Cell;
-use std::rc::Rc;
+use std::path::PathBuf;
 
 use gpui::{
-    AnyElement, App, Context, ElementId, IntoElement, ParentElement, Styled, Window, div, px, svg,
+    AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, SharedString,
+    Styled, Subscription, Window, div, px, svg,
 };
+use gpui_component::IndexPath;
+use gpui_component::select::{SearchableVec, Select, SelectEvent, SelectItem, SelectState};
 use services::{AppState, Application};
-use ui::components::select::{Select, SelectItem};
 use ui::theme::Theme;
 
 use super::SettingsView;
@@ -28,22 +29,171 @@ pub enum AppsField {
     FileManager,
 }
 
+#[derive(Clone)]
+struct AppSelectItem {
+    name: SharedString,
+    command: String,
+    icon_path: Option<PathBuf>,
+    fallback_icon: &'static str,
+}
+
+impl SelectItem for AppSelectItem {
+    type Value = String;
+
+    fn title(&self) -> SharedString {
+        self.name.clone()
+    }
+
+    fn value(&self) -> &Self::Value {
+        &self.command
+    }
+
+    fn display_title(&self) -> Option<AnyElement> {
+        let icon_path = self.icon_path.clone()?;
+        Some(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(gpui::img(icon_path).size(px(16.0)).rounded(px(4.0)))
+                .child(div().text_ellipsis().child(self.name.clone()))
+                .into_any_element(),
+        )
+    }
+
+    fn render(&self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = cx.global::<Theme>();
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(render_app_icon(
+                self.icon_path.as_deref(),
+                self.fallback_icon,
+                theme,
+            ))
+            .child(div().text_ellipsis().child(self.name.clone()))
+    }
+}
+
 pub struct AppsView {
-    open_dropdown: Option<AppsField>,
-    terminal_cell: Rc<Cell<(f32, f32)>>,
-    browser_cell: Rc<Cell<(f32, f32)>>,
-    editor_cell: Rc<Cell<(f32, f32)>>,
-    file_manager_cell: Rc<Cell<(f32, f32)>>,
+    terminal_select: Entity<SelectState<SearchableVec<AppSelectItem>>>,
+    browser_select: Entity<SelectState<SearchableVec<AppSelectItem>>>,
+    editor_select: Entity<SelectState<SearchableVec<AppSelectItem>>>,
+    file_manager_select: Entity<SelectState<SearchableVec<AppSelectItem>>>,
+    _subscriptions: Vec<Subscription>,
+}
+
+fn build_app_select(
+    field: AppsField,
+    current_value: &str,
+    apps: &[Application],
+    fallback_icon: &'static str,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> (
+    Entity<SelectState<SearchableVec<AppSelectItem>>>,
+    Subscription,
+) {
+    let candidates = filter_apps_for_field(field, apps);
+    let matched_cmd = find_matching_app(current_value, apps).map(app_to_command);
+    let mut selected_ix = None;
+    let items: Vec<AppSelectItem> = candidates
+        .into_iter()
+        .enumerate()
+        .map(|(ix, app)| {
+            let cmd = app_to_command(app);
+            if current_value == cmd
+                || current_value == app.name
+                || matched_cmd.as_deref() == Some(cmd.as_str())
+            {
+                selected_ix = Some(IndexPath::new(ix));
+            }
+            AppSelectItem {
+                name: app.name.clone().into(),
+                command: cmd,
+                icon_path: app.icon_path.clone(),
+                fallback_icon,
+            }
+        })
+        .collect();
+
+    let state = cx.new(|cx| SelectState::new(SearchableVec::new(items), selected_ix, window, cx));
+    let sub = cx.subscribe(
+        &state,
+        move |_, _, event: &SelectEvent<SearchableVec<AppSelectItem>>, cx| {
+            if let SelectEvent::Confirm(Some(cmd)) = event {
+                if cx.has_global::<AppState>() {
+                    let c = cmd.clone();
+                    let _ = cx.global::<AppState>().config.update(|cfg| match field {
+                        AppsField::Terminal => cfg.defaults.terminal = c,
+                        AppsField::Browser => cfg.defaults.browser = c,
+                        AppsField::Editor => cfg.defaults.editor = c,
+                        AppsField::FileManager => cfg.defaults.file_manager = c,
+                    });
+                }
+                cx.notify();
+            }
+        },
+    );
+    (state, sub)
 }
 
 impl AppsView {
-    pub fn new() -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Settings>) -> Self {
+        let config = if cx.has_global::<AppState>() {
+            cx.global::<AppState>().config.get()
+        } else {
+            Default::default()
+        };
+        let empty_apps = Vec::new();
+        let installed_apps = if cx.has_global::<AppState>() {
+            cx.global::<AppState>().launcher.get_apps()
+        } else {
+            std::sync::Arc::new(empty_apps)
+        };
+
+        let (terminal_select, s1) = build_app_select(
+            AppsField::Terminal,
+            &config.defaults.terminal,
+            &installed_apps,
+            "sparkles.svg",
+            window,
+            cx,
+        );
+        let (browser_select, s2) = build_app_select(
+            AppsField::Browser,
+            &config.defaults.browser,
+            &installed_apps,
+            "sparkles.svg",
+            window,
+            cx,
+        );
+        let (editor_select, s3) = build_app_select(
+            AppsField::Editor,
+            &config.defaults.editor,
+            &installed_apps,
+            "sparkles.svg",
+            window,
+            cx,
+        );
+        let (file_manager_select, s4) = build_app_select(
+            AppsField::FileManager,
+            &config.defaults.file_manager,
+            &installed_apps,
+            "sparkles.svg",
+            window,
+            cx,
+        );
+
         Self {
-            open_dropdown: None,
-            terminal_cell: Rc::new(Cell::new((0.0, 0.0))),
-            browser_cell: Rc::new(Cell::new((0.0, 0.0))),
-            editor_cell: Rc::new(Cell::new((0.0, 0.0))),
-            file_manager_cell: Rc::new(Cell::new((0.0, 0.0))),
+            terminal_select,
+            browser_select,
+            editor_select,
+            file_manager_select,
+            _subscriptions: vec![s1, s2, s3, s4],
         }
     }
 }
@@ -271,81 +421,15 @@ fn render_app_icon(
     }
 }
 
-fn render_select_for_field(
-    field: AppsField,
-    current_value: &str,
-    is_open: bool,
-    apps: &[Application],
-    cell: Rc<Cell<(f32, f32)>>,
-    fallback_icon: &'static str,
-    theme: &Theme,
-    cx: &mut Context<Settings>,
+fn render_app_select(
+    state: &Entity<SelectState<SearchableVec<AppSelectItem>>>,
+    placeholder: String,
 ) -> AnyElement {
-    let matched_app = find_matching_app(current_value, apps);
-    let placeholder = text("settings.select_app", cx);
-    let display_name = if let Some(app) = matched_app {
-        app.name.clone()
-    } else if current_value.is_empty() {
-        placeholder.clone()
-    } else {
-        current_value.to_string()
-    };
-    let display_icon = render_app_icon(
-        matched_app.and_then(|a| a.icon_path.as_deref()),
-        fallback_icon,
-        theme,
-    );
-
-    let candidate_apps = filter_apps_for_field(field, apps);
-    let select_id = ElementId::NamedInteger("app-select-btn".into(), field as u64);
-
-    let mut select = Select::new(select_id)
+    Select::new(state)
         .placeholder(placeholder)
-        .selected_label(display_name)
-        .icon(display_icon)
-        .is_open(is_open)
-        .width(220.0)
-        .track_bounds(cell)
-        .on_toggle(cx.listener(move |this, _, _, cx| {
-            if let Some(view) = this.view_as_mut::<AppsView>() {
-                if view.open_dropdown == Some(field) {
-                    view.open_dropdown = None;
-                } else {
-                    view.open_dropdown = Some(field);
-                }
-            }
-            cx.notify();
-        }));
-
-    for app in candidate_apps {
-        let cmd = app_to_command(app);
-        let is_selected = current_value == cmd || current_value == app.name;
-        let app_icon = render_app_icon(app.icon_path.as_deref(), fallback_icon, theme);
-        let cmd_target = cmd.clone();
-
-        let item = SelectItem::new(format!("app-item-{:?}-{}", field, app.id), app.name.clone())
-            .selected(is_selected)
-            .icon(app_icon)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if cx.has_global::<AppState>() {
-                    let c = cmd_target.clone();
-                    let _ = cx.global::<AppState>().config.update(|cfg| match field {
-                        AppsField::Terminal => cfg.defaults.terminal = c,
-                        AppsField::Browser => cfg.defaults.browser = c,
-                        AppsField::Editor => cfg.defaults.editor = c,
-                        AppsField::FileManager => cfg.defaults.file_manager = c,
-                    });
-                }
-                if let Some(view) = this.view_as_mut::<AppsView>() {
-                    view.open_dropdown = None;
-                }
-                cx.notify();
-            }));
-
-        select = select.item(item);
-    }
-
-    select.into_any_element()
+        .w(px(220.0))
+        .menu_width(px(220.0))
+        .into_any_element()
 }
 
 impl SettingsView for AppsView {
@@ -355,62 +439,12 @@ impl SettingsView for AppsView {
 
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Settings>) -> AnyElement {
         let theme = cx.global::<Theme>().clone();
-        let config = if cx.has_global::<AppState>() {
-            cx.global::<AppState>().config.get()
-        } else {
-            Default::default()
-        };
+        let placeholder = text("settings.select_app", cx);
 
-        let empty_apps = Vec::new();
-        let installed_apps = if cx.has_global::<AppState>() {
-            cx.global::<AppState>().launcher.get_apps()
-        } else {
-            std::sync::Arc::new(empty_apps)
-        };
-
-        let term_select = render_select_for_field(
-            AppsField::Terminal,
-            &config.defaults.terminal,
-            self.open_dropdown == Some(AppsField::Terminal),
-            &installed_apps,
-            self.terminal_cell.clone(),
-            "sparkles.svg",
-            &theme,
-            cx,
-        );
-
-        let browser_select = render_select_for_field(
-            AppsField::Browser,
-            &config.defaults.browser,
-            self.open_dropdown == Some(AppsField::Browser),
-            &installed_apps,
-            self.browser_cell.clone(),
-            "sparkles.svg",
-            &theme,
-            cx,
-        );
-
-        let editor_select = render_select_for_field(
-            AppsField::Editor,
-            &config.defaults.editor,
-            self.open_dropdown == Some(AppsField::Editor),
-            &installed_apps,
-            self.editor_cell.clone(),
-            "sparkles.svg",
-            &theme,
-            cx,
-        );
-
-        let file_manager_select = render_select_for_field(
-            AppsField::FileManager,
-            &config.defaults.file_manager,
-            self.open_dropdown == Some(AppsField::FileManager),
-            &installed_apps,
-            self.file_manager_cell.clone(),
-            "sparkles.svg",
-            &theme,
-            cx,
-        );
+        let term_select = render_app_select(&self.terminal_select, placeholder.clone());
+        let browser_select = render_app_select(&self.browser_select, placeholder.clone());
+        let editor_select = render_app_select(&self.editor_select, placeholder.clone());
+        let file_manager_select = render_app_select(&self.file_manager_select, placeholder);
 
         div()
             .flex()

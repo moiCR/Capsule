@@ -178,11 +178,24 @@ impl Slider {
 impl RenderOnce for Slider {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Theme>();
+        let gc_theme = cx.try_global::<gpui_component::Theme>();
         let track_color = self
             .track_color
             .unwrap_or_else(|| theme.surface_container_highest());
-        let active_color = self.active_color.unwrap_or_else(|| theme.primary());
-        let thumb_color = self.thumb_color.unwrap_or(active_color);
+        let active_color = self.active_color.unwrap_or_else(|| {
+            gc_theme
+                .map(|t| t.colors.slider_bar)
+                .unwrap_or_else(|| theme.primary())
+        });
+        let thumb_color = self.thumb_color.unwrap_or_else(|| {
+            if self.active_color.is_some() {
+                active_color
+            } else {
+                gc_theme
+                    .map(|t| t.colors.slider_thumb)
+                    .unwrap_or(active_color)
+            }
+        });
         let halo_color = self.halo_color.unwrap_or_else(|| theme.surface_container());
         let fraction = self.fraction;
         let tracker = self.tracker.clone();
