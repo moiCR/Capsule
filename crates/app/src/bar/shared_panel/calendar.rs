@@ -5,11 +5,12 @@ use std::time::{Duration, Instant};
 use chrono::{Datelike, Duration as ChronoDuration, Local, NaiveDate};
 use gpui::prelude::*;
 use gpui::{
-    App, BoxShadow, ColorExt, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent,
-    Pixels, Render, Size, Task, Window, div, img, point, px, svg,
+    App, BoxShadow, ColorExt, Context, Entity, EventEmitter, FocusHandle, IntoElement,
+    KeyDownEvent, Pixels, Render, Size, Subscription, Task, Window, div, img, point, px, svg,
 };
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use services::{AppState, CalendarNotesService, NotificationStore};
-use ui::components::{Switch, TextArea, TextAreaState};
+use ui::components::Switch;
 use ui::theme::Theme;
 
 use super::{SharedPanelEvent, SharedPanelItem};
@@ -26,7 +27,8 @@ pub struct CalendarModule {
     dismissing: HashMap<u32, Instant>,
     anim_task: Option<Task<()>>,
     selected_date: Option<NaiveDate>,
-    note_state: TextAreaState,
+    note_state: Entity<TextareaState>,
+    _note_subscription: Subscription,
     overlay_open: bool,
     overlay_progress: f32,
     overlay_anim_start: Option<Instant>,
@@ -34,7 +36,7 @@ pub struct CalendarModule {
 }
 
 impl CalendarModule {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let initial_ids = NotificationStore::global()
             .get_all_notifications()
             .into_iter()
@@ -52,6 +54,14 @@ impl CalendarModule {
         })
         .detach();
 
+        let note_state = cx.new(|cx| TextareaState::new(window, cx));
+        let note_subscription = cx.subscribe(&note_state, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.save_current_note(cx);
+                cx.notify();
+            }
+        });
+
         Self {
             focus: cx.focus_handle(),
             seen_ids: initial_ids,
@@ -59,7 +69,8 @@ impl CalendarModule {
             dismissing: HashMap::new(),
             anim_task: None,
             selected_date: None,
-            note_state: TextAreaState::new(""),
+            note_state,
+            _note_subscription: note_subscription,
             overlay_open: false,
             overlay_progress: 0.0,
             overlay_anim_start: None,
@@ -103,7 +114,12 @@ impl CalendarModule {
         cx.notify();
     }
 
-    pub fn open_note_subview(&mut self, date: NaiveDate, cx: &mut Context<Self>) {
+    pub fn open_note_subview(
+        &mut self,
+        date: NaiveDate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = format!("{}-{:02}-{:02}", date.year(), date.month(), date.day());
         let content = if let Some(state) = cx.try_global::<AppState>() {
             state.calendar_notes.get_note(&key).unwrap_or_default()
@@ -120,9 +136,11 @@ impl CalendarModule {
         };
 
         self.selected_date = Some(date);
-        self.note_state = TextAreaState::new(content)
-            .with_placeholder(placeholder)
-            .with_focused(true);
+        self.note_state.update(cx, |state, cx| {
+            state.set_placeholder(placeholder, window, cx);
+            state.set_value(content, window, cx);
+            state.focus(window, cx);
+        });
         self.overlay_open = true;
         self.overlay_closing = false;
         self.overlay_anim_start = Some(Instant::now());
@@ -134,8 +152,9 @@ impl CalendarModule {
         cx.notify();
     }
 
-    pub fn close_note_subview(&mut self, cx: &mut Context<Self>) {
+    pub fn close_note_subview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.save_current_note(cx);
+        window.focus(&self.focus, cx);
         self.overlay_closing = true;
         self.overlay_anim_start = Some(Instant::now());
         self.spawn_anim_task(cx);
@@ -146,7 +165,7 @@ impl CalendarModule {
     pub fn save_current_note(&mut self, cx: &mut Context<Self>) {
         if let Some(date) = self.selected_date {
             let key = format!("{}-{:02}-{:02}", date.year(), date.month(), date.day());
-            let text = self.note_state.text();
+            let text = self.note_state.read(cx).value().to_string();
             if let Some(state) = cx.try_global::<AppState>() {
                 state.calendar_notes.set_note(key, text);
             } else {
@@ -155,7 +174,7 @@ impl CalendarModule {
         }
     }
 
-    pub fn delete_current_note(&mut self, cx: &mut Context<Self>) {
+    pub fn delete_current_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(date) = self.selected_date {
             let key = format!("{}-{:02}-{:02}", date.year(), date.month(), date.day());
             if let Some(state) = cx.try_global::<AppState>() {
@@ -163,7 +182,9 @@ impl CalendarModule {
             } else {
                 CalendarNotesService::global().delete_note(&key);
             }
-            self.note_state.clear();
+            self.note_state.update(cx, |state, cx| {
+                state.set_value("", window, cx);
+            });
             cx.notify();
         }
     }
@@ -171,21 +192,14 @@ impl CalendarModule {
     pub fn handle_key_down(
         &mut self,
         event: &KeyDownEvent,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let key = event.keystroke.key.as_str();
 
         if self.overlay_open {
             if key == "escape" {
-                self.close_note_subview(cx);
-                cx.stop_propagation();
-                return;
-            }
-
-            if self.note_state.handle_key_down(event, cx) {
-                self.save_current_note(cx);
-                cx.notify();
+                self.close_note_subview(window, cx);
                 cx.stop_propagation();
             }
             return;
@@ -344,8 +358,8 @@ impl CalendarModule {
                             .gap(px(5.0))
                             .cursor_pointer()
                             .hover_style(move |s| s.bg(hover_bg))
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.close_note_subview(cx);
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_note_subview(window, cx);
                             }))
                             .child(
                                 svg()
@@ -369,7 +383,7 @@ impl CalendarModule {
                             .child(header_date_str),
                     ),
             )
-            .when(!self.note_state.is_empty(), |h| {
+            .when(!self.note_state.read(cx).value().is_empty(), |h| {
                 h.child(
                     div()
                         .id("calendar-notes-delete-btn")
@@ -380,8 +394,8 @@ impl CalendarModule {
                         .justify_center()
                         .cursor_pointer()
                         .hover_style(move |s| s.bg(theme.red().opacity(0.18)))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.delete_current_note(cx);
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.delete_current_note(window, cx);
                         }))
                         .child(
                             svg()
@@ -393,32 +407,13 @@ impl CalendarModule {
             });
 
         let body = div().flex_1().min_h_0().w_full().child(
-            TextArea::new("calendar-note-textarea", &self.note_state)
+            Textarea::new(&self.note_state)
+                .appearance(false)
                 .bordered(false)
-                .bg(gpui::transparent_black())
-                .padding(px(4.0))
-                .font_size(px(15.0))
-                .line_height(px(26.0))
-                .on_mouse_down(
-                    cx.listener(|this, event: &gpui::MouseDownEvent, window, cx| {
-                        let theme = cx.global::<Theme>().clone();
-                        this.note_state.handle_mouse_down(event, window, &theme);
-                        cx.notify();
-                    }),
-                )
-                .on_mouse_move(
-                    cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
-                        if this.note_state.is_dragging {
-                            let theme = cx.global::<Theme>().clone();
-                            this.note_state.handle_mouse_move(event, window, &theme);
-                            cx.notify();
-                        }
-                    }),
-                )
-                .on_mouse_up(cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
-                    this.note_state.handle_mouse_up(event);
-                    cx.notify();
-                })),
+                .h(gpui::relative(1.0))
+                .p(px(4.0))
+                .text_size(px(15.0))
+                .line_height(px(26.0)),
         );
 
         div()
@@ -865,8 +860,8 @@ impl Render for CalendarModule {
                     .gap(px(1.0))
                     .rounded_full()
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_note_subview(cell_date, cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_note_subview(cell_date, window, cx);
                     }))
                     .child(
                         div()

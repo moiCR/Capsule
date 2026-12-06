@@ -80,6 +80,7 @@ impl Bar {
     pub fn new(
         location: BarLocation,
         window_handle: AnyWindowHandle,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         let sub = cx.observe_global::<Theme>(|_, cx| cx.notify());
@@ -246,7 +247,7 @@ impl Bar {
         let focus_handle = cx.focus_handle();
         let launcher = cx.new(popups::launcher::BarLauncher::new);
         let polkit = cx.new(popups::polkit::BarPolkit::new);
-        let shared_panel = shared_panel::SharedPanelManager::new(cx);
+        let shared_panel = shared_panel::SharedPanelManager::new(window, cx);
 
         let mut subscriptions = vec![sub];
         subscriptions.extend(shared_panel.subscribe(cx));

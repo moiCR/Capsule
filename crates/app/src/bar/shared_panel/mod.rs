@@ -127,7 +127,7 @@ pub struct SharedPanelManager {
 pub type SharedPanel = SharedPanelManager;
 
 impl SharedPanelManager {
-    pub fn new(cx: &mut impl AppContext) -> Self {
+    pub fn new(window: &mut Window, cx: &mut impl AppContext) -> Self {
         Self {
             active_module: None,
             old_module: None,
@@ -135,7 +135,7 @@ impl SharedPanelManager {
             is_open: false,
             screen_width: px(1920.0),
             screen_height: px(1080.0),
-            calendar: cx.new(calendar::CalendarModule::new),
+            calendar: cx.new(|cx| calendar::CalendarModule::new(window, cx)),
             dashboard: cx.new(dashboard::DashboardModule::new),
             tray: cx.new(tray_menu::TrayModule::new),
             media: cx.new(media::MediaModule::new),

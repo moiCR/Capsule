@@ -224,7 +224,7 @@ impl CapsulePanel {
         let window = match cx.open_window(options, |window, cx| {
             window.on_window_should_close(cx, |_, _| false);
             let handle = window.window_handle();
-            cx.new(|cx| crate::bar::Bar::new(location, handle, cx))
+            cx.new(|cx| crate::bar::Bar::new(location, handle, window, cx))
         }) {
             Ok(window) => window,
             Err(error) => {
