@@ -1,8 +1,8 @@
 use anyhow::Result;
 use arc_swap::ArcSwap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub mod audio;
 pub mod brightness;
@@ -25,6 +25,25 @@ pub struct SystemStatus {
     pub audio_sources: Vec<AudioSource>,
 }
 
+pub struct UsageLease {
+    leases: Arc<AtomicUsize>,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for UsageLease {
+    fn drop(&mut self) {
+        self.leases.fetch_sub(1, Ordering::AcqRel);
+        self.notify.notify_one();
+    }
+}
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 #[derive(Clone)]
 pub struct SystemService {
     status: Arc<ArcSwap<SystemStatus>>,
@@ -38,6 +57,9 @@ pub struct SystemService {
     audio_changed: Arc<tokio::sync::Notify>,
     usage_sample: Arc<tokio::sync::Mutex<Option<(u64, u64)>>>,
     current_usage: Arc<ArcSwap<UsageStatus>>,
+    usage_leases: Arc<AtomicUsize>,
+    usage_notify: Arc<tokio::sync::Notify>,
+    last_usage_sample_ms: Arc<AtomicU64>,
 }
 
 impl SystemService {
@@ -55,6 +77,9 @@ impl SystemService {
             audio_changed: Arc::new(tokio::sync::Notify::new()),
             usage_sample: Arc::new(tokio::sync::Mutex::new(None)),
             current_usage: Arc::new(ArcSwap::from_pointee(UsageStatus::default())),
+            usage_leases: Arc::new(AtomicUsize::new(0)),
+            usage_notify: Arc::new(tokio::sync::Notify::new()),
+            last_usage_sample_ms: Arc::new(AtomicU64::new(0)),
         };
 
         crate::spawn_tokio(capture::monitor(service.capture_status.clone()));
@@ -62,20 +87,18 @@ impl SystemService {
         let usage_service = service.clone();
         crate::spawn_tokio(async move {
             loop {
+                while usage_service.usage_leases.load(Ordering::Acquire) == 0 {
+                    usage_service.usage_notify.notified().await;
+                }
                 let u = usage_service.sample_usage().await;
                 usage_service.current_usage.store(Arc::new(u));
-                tokio::time::sleep(Duration::from_secs(2)).await;
-            }
-        });
-
-        let service_clone = service.clone();
-        crate::spawn_tokio(async move {
-            let _ = service_clone.refresh().await;
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(2));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                interval.tick().await;
-                let _ = service_clone.refresh_audio().await;
+                usage_service
+                    .last_usage_sample_ms
+                    .store(now_epoch_ms(), Ordering::Release);
+                tokio::select! {
+                    _ = tokio::time::sleep(Duration::from_secs(2)) => {}
+                    _ = usage_service.usage_notify.notified() => {}
+                }
             }
         });
 
@@ -116,7 +139,32 @@ impl SystemService {
         (**self.status.load()).clone()
     }
 
+    pub fn acquire_usage_lease(&self) -> UsageLease {
+        self.usage_leases.fetch_add(1, Ordering::AcqRel);
+        self.usage_notify.notify_one();
+        UsageLease {
+            leases: self.usage_leases.clone(),
+            notify: self.usage_notify.clone(),
+        }
+    }
+
     pub fn get_usage_status(&self) -> UsageStatus {
+        if self.usage_leases.load(Ordering::Acquire) == 0 {
+            let now = now_epoch_ms();
+            let last = self.last_usage_sample_ms.load(Ordering::Acquire);
+            if now.saturating_sub(last) >= 2000
+                && self
+                    .last_usage_sample_ms
+                    .compare_exchange(last, now, Ordering::AcqRel, Ordering::Acquire)
+                    .is_ok()
+            {
+                let service = self.clone();
+                crate::spawn_tokio(async move {
+                    let u = service.sample_usage().await;
+                    service.current_usage.store(Arc::new(u));
+                });
+            }
+        }
         **self.current_usage.load()
     }
 
@@ -366,6 +414,9 @@ mod tests {
                         audio_changed: Arc::new(tokio::sync::Notify::new()),
                         usage_sample: Arc::new(tokio::sync::Mutex::new(None)),
                         current_usage: Arc::new(ArcSwap::from_pointee(UsageStatus::default())),
+                        usage_leases: Arc::new(AtomicUsize::new(0)),
+                        usage_notify: Arc::new(tokio::sync::Notify::new()),
+                        last_usage_sample_ms: Arc::new(AtomicU64::new(0)),
                     };
                     assert!(SystemService::fetch_audio_status().await.is_err());
                     assert!(SystemService::fetch_input_audio_status().await.is_err());

@@ -1,11 +1,25 @@
 use crate::dbus_util::get_shared_system_conn;
+use futures::StreamExt;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::time::{Duration, sleep, timeout};
 use zbus::fdo::PropertiesProxy;
 use zbus::names::InterfaceName;
 use zbus::proxy;
 use zbus::zvariant::{ObjectPath, OwnedValue};
+
+pub struct NetworkScanLease {
+    leases: Arc<AtomicUsize>,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+impl Drop for NetworkScanLease {
+    fn drop(&mut self) {
+        self.leases.fetch_sub(1, Ordering::AcqRel);
+        self.notify.notify_one();
+    }
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WifiAccessPoint {
@@ -141,6 +155,8 @@ pub trait BluezObjectManager {
 #[derive(Clone)]
 pub struct NetworkService {
     status: Arc<Mutex<NetworkStatus>>,
+    scan_leases: Arc<AtomicUsize>,
+    scan_notify: Arc<tokio::sync::Notify>,
 }
 
 impl Default for NetworkService {
@@ -154,9 +170,22 @@ impl NetworkService {
         let _guard = crate::tokio_handle().enter();
         let initial = NetworkStatus::default();
         let status = Arc::new(Mutex::new(initial));
-        let service = Self { status };
+        let service = Self {
+            status,
+            scan_leases: Arc::new(AtomicUsize::new(0)),
+            scan_notify: Arc::new(tokio::sync::Notify::new()),
+        };
         service.start_polling();
         service
+    }
+
+    pub fn acquire_scan_lease(&self) -> NetworkScanLease {
+        self.scan_leases.fetch_add(1, Ordering::AcqRel);
+        self.scan_notify.notify_one();
+        NetworkScanLease {
+            leases: self.scan_leases.clone(),
+            notify: self.scan_notify.clone(),
+        }
     }
 
     pub fn get_status(&self) -> NetworkStatus {
@@ -183,8 +212,11 @@ impl NetworkService {
                 let _ = nm.set_wireless_enabled(!is_on).await;
             }
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) =
-                    timeout(Duration::from_secs(2), Self::fetch_status_async(&conn)).await
+                && let Ok(new_status) = timeout(
+                    Duration::from_secs(2),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                 && let Ok(mut lock) = status_arc.lock()
             {
                 *lock = new_status;
@@ -207,8 +239,11 @@ impl NetworkService {
                 let _ = adapter.set_powered(!is_on).await;
             }
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) =
-                    timeout(Duration::from_secs(2), Self::fetch_status_async(&conn)).await
+                && let Ok(new_status) = timeout(
+                    Duration::from_secs(2),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                 && let Ok(mut lock) = status_arc.lock()
             {
                 *lock = new_status;
@@ -230,8 +265,11 @@ impl NetworkService {
                 .await;
             sleep(Duration::from_millis(1500)).await;
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) =
-                    timeout(Duration::from_secs(3), Self::fetch_status_async(&conn)).await
+                && let Ok(new_status) = timeout(
+                    Duration::from_secs(3),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                 && let Ok(mut lock) = status_arc.lock()
             {
                 *lock = new_status;
@@ -283,8 +321,11 @@ impl NetworkService {
             }
 
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) =
-                    timeout(Duration::from_secs(3), Self::fetch_status_async(&conn)).await
+                && let Ok(new_status) = timeout(
+                    Duration::from_secs(3),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                 && let Ok(mut lock) = status_arc.lock()
             {
                 *lock = new_status;
@@ -312,8 +353,11 @@ impl NetworkService {
                 .await;
             sleep(Duration::from_millis(500)).await;
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) =
-                    timeout(Duration::from_secs(2), Self::fetch_status_async(&conn)).await
+                && let Ok(new_status) = timeout(
+                    Duration::from_secs(2),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                 && let Ok(mut lock) = status_arc.lock()
             {
                 *lock = new_status;
@@ -343,8 +387,11 @@ impl NetworkService {
                 if let Ok(adapter) = BluezAdapterProxy::new(&conn).await {
                     let _ = adapter.stop_discovery().await;
                 }
-                if let Ok(new_status) =
-                    timeout(Duration::from_secs(2), Self::fetch_status_async(&conn)).await
+                if let Ok(new_status) = timeout(
+                    Duration::from_secs(2),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                     && let Ok(mut lock) = status_arc.lock()
                 {
                     *lock = new_status;
@@ -393,8 +440,11 @@ impl NetworkService {
             }
             sleep(Duration::from_millis(500)).await;
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) =
-                    timeout(Duration::from_secs(2), Self::fetch_status_async(&conn)).await
+                && let Ok(new_status) = timeout(
+                    Duration::from_secs(2),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                 && let Ok(mut lock) = status_arc.lock()
             {
                 *lock = new_status;
@@ -420,8 +470,11 @@ impl NetworkService {
                 .await;
             sleep(Duration::from_millis(500)).await;
             if let Some(conn) = get_shared_system_conn().await
-                && let Ok(new_status) =
-                    timeout(Duration::from_secs(2), Self::fetch_status_async(&conn)).await
+                && let Ok(new_status) = timeout(
+                    Duration::from_secs(2),
+                    Self::fetch_status_async(&conn, true, None),
+                )
+                .await
                 && let Ok(mut lock) = status_arc.lock()
             {
                 *lock = new_status;
@@ -476,9 +529,53 @@ impl NetworkService {
         Some(ac_id.to_string())
     }
 
-    async fn fetch_status_async(conn: &zbus::Connection) -> NetworkStatus {
+    async fn fetch_active_ap_strength(
+        conn: &zbus::Connection,
+        dev_path: &ObjectPath<'_>,
+    ) -> Option<u8> {
+        let props = PropertiesProxy::builder(conn)
+            .destination("org.freedesktop.NetworkManager")
+            .ok()?
+            .path(dev_path.clone())
+            .ok()?
+            .build()
+            .await
+            .ok()?;
+        let iface_wireless =
+            InterfaceName::try_from("org.freedesktop.NetworkManager.Device.Wireless").ok()?;
+        let ap_val = props.get(iface_wireless, "ActiveAccessPoint").await.ok()?;
+        let ap_path = <&ObjectPath>::try_from(&*ap_val).ok()?;
+        if ap_path.as_str() == "/" {
+            return None;
+        }
+        let ap_props = PropertiesProxy::builder(conn)
+            .destination("org.freedesktop.NetworkManager")
+            .ok()?
+            .path(ap_path.clone())
+            .ok()?
+            .build()
+            .await
+            .ok()?;
+        let iface_ap =
+            InterfaceName::try_from("org.freedesktop.NetworkManager.AccessPoint").ok()?;
+        let strength_val = ap_props.get(iface_ap, "Strength").await.ok()?;
+        <u8>::try_from(&*strength_val).ok()
+    }
+
+    async fn fetch_status_async(
+        conn: &zbus::Connection,
+        full_scan: bool,
+        previous: Option<&NetworkStatus>,
+    ) -> NetworkStatus {
         let mut status = NetworkStatus::default();
-        let saved_ssids = Self::fetch_saved_ssids(conn).await;
+        if !full_scan && let Some(prev) = previous {
+            status.wifi_ap_list = prev.wifi_ap_list.clone();
+        }
+        let saved_ssids = if full_scan {
+            Self::fetch_saved_ssids(conn).await
+        } else {
+            Vec::new()
+        };
 
         if let Ok(nm) = NetworkManagerProxy::new(conn).await {
             status.wifi_enabled = nm.wireless_enabled().await.unwrap_or(false);
@@ -526,6 +623,17 @@ impl NetworkService {
                             && let Some(id) = Self::fetch_active_connection_id(conn, &dict).await
                         {
                             status.wifi_ssid = id;
+                        }
+
+                        if !full_scan {
+                            if status.wifi_enabled
+                                && is_conn
+                                && let Some(strength) =
+                                    Self::fetch_active_ap_strength(conn, &dev_path).await
+                            {
+                                status.wifi_signal = strength;
+                            }
+                            continue;
                         }
 
                         if status.wifi_enabled
@@ -660,13 +768,44 @@ impl NetworkService {
     fn start_polling(&self) {
         let _guard = crate::tokio_handle().enter();
         let status_arc = self.status.clone();
+        let scan_leases = self.scan_leases.clone();
+        let scan_notify = self.scan_notify.clone();
         crate::spawn_tokio(async move {
-            loop {
-                if let Some(conn) = get_shared_system_conn().await
-                    && let Ok(mut status) =
-                        timeout(Duration::from_secs(2), Self::fetch_status_async(&conn)).await
+            let mut nm_stream = None;
+            let mut bt_stream = None;
+            if let Some(conn) = get_shared_system_conn().await {
+                if let Ok(builder) = PropertiesProxy::builder(&conn)
+                    .destination("org.freedesktop.NetworkManager")
+                    .and_then(|b| b.path("/org/freedesktop/NetworkManager"))
+                    && let Ok(proxy) = builder.build().await
                 {
-                    if let Ok(guard) = status_arc.lock() {
+                    nm_stream = proxy.receive_properties_changed().await.ok();
+                }
+                if let Ok(builder) = PropertiesProxy::builder(&conn)
+                    .destination("org.bluez")
+                    .and_then(|b| b.path("/org/bluez/hci0"))
+                    && let Ok(proxy) = builder.build().await
+                {
+                    bt_stream = proxy.receive_properties_changed().await.ok();
+                }
+            }
+
+            loop {
+                let is_scanning = status_arc
+                    .lock()
+                    .ok()
+                    .is_some_and(|g| g.is_scanning_wifi || g.is_scanning_bluetooth);
+                let full_scan = scan_leases.load(Ordering::Acquire) > 0 || is_scanning;
+
+                if let Some(conn) = get_shared_system_conn().await {
+                    let prev_snapshot = status_arc.lock().ok().map(|g| g.clone());
+                    if let Ok(mut status) = timeout(
+                        Duration::from_secs(2),
+                        Self::fetch_status_async(&conn, full_scan, prev_snapshot.as_ref()),
+                    )
+                    .await
+                        && let Ok(mut guard) = status_arc.lock()
+                    {
                         if status.connecting_wifi_ssid.is_none() {
                             status.connecting_wifi_ssid = guard.connecting_wifi_ssid.clone();
                         }
@@ -686,13 +825,63 @@ impl NetworkService {
                         if guard.is_scanning_bluetooth {
                             status.is_scanning_bluetooth = true;
                         }
-                    }
-                    if let Ok(mut guard) = status_arc.lock() {
                         *guard = status;
                     }
                 }
-                sleep(Duration::from_secs(3)).await;
+
+                let wait_duration = if full_scan {
+                    Duration::from_secs(3)
+                } else {
+                    Duration::from_secs(30)
+                };
+
+                tokio::select! {
+                    _ = sleep(wait_duration) => {}
+                    _ = scan_notify.notified() => {}
+                    Some(_) = async {
+                        match nm_stream.as_mut() {
+                            Some(stream) => stream.next().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        sleep(Duration::from_millis(150)).await;
+                    }
+                    Some(_) = async {
+                        match bt_stream.as_mut() {
+                            Some(stream) => stream.next().await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        sleep(Duration::from_millis(150)).await;
+                    }
+                }
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_lease_tracks_active_consumers() {
+        let leases = Arc::new(AtomicUsize::new(0));
+        let notify = Arc::new(tokio::sync::Notify::new());
+        let lease1 = NetworkScanLease {
+            leases: leases.clone(),
+            notify: notify.clone(),
+        };
+        leases.fetch_add(1, Ordering::AcqRel);
+        let lease2 = NetworkScanLease {
+            leases: leases.clone(),
+            notify: notify.clone(),
+        };
+        leases.fetch_add(1, Ordering::AcqRel);
+        assert_eq!(leases.load(Ordering::Acquire), 2);
+        drop(lease1);
+        assert_eq!(leases.load(Ordering::Acquire), 1);
+        drop(lease2);
+        assert_eq!(leases.load(Ordering::Acquire), 0);
     }
 }

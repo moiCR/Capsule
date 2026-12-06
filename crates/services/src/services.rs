@@ -27,7 +27,9 @@ pub mod weather;
 
 pub use calendar::{CalendarNotesService, CalendarService};
 
-pub use network::{BluetoothDeviceItem, NetworkService, NetworkStatus, WifiAccessPoint};
+pub use network::{
+    BluetoothDeviceItem, NetworkScanLease, NetworkService, NetworkStatus, WifiAccessPoint,
+};
 pub use shelf::{ShelfItem, ShelfService};
 
 pub use app_state::AppState;
@@ -59,7 +61,7 @@ pub use power::{BatteryStatus, PowerProfile, PowerService};
 pub use record::{
     RecordAudio, RecordBackend, RecordOptions, RecordService, RecordStatus, RecordTarget,
 };
-pub use system::{AudioSink, AudioSource, SystemService, SystemStatus};
+pub use system::{AudioSink, AudioSource, SystemService, SystemStatus, UsageLease};
 pub use tray::{SniHostService, SniItem};
 pub use weather::{WeatherService, WeatherStatus};
 
