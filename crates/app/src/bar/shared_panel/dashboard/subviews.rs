@@ -1,7 +1,7 @@
 use gpui::prelude::*;
 use gpui::{AnyElement, ColorExt, Context, IntoElement, div, px, svg};
+use gpui_component::input::Input;
 use services::AppState;
-use ui::components::Input;
 use ui::theme::Theme;
 
 use super::DashboardModule;
@@ -178,7 +178,7 @@ pub fn render_wifi(
                     .items_center()
                     .justify_between()
                     .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(s) = cx.try_global::<AppState>() {
                             if is_connected {
                                 s.network.disconnect_wifi(&ssid_click);
@@ -186,7 +186,10 @@ pub fn render_wifi(
                                 s.network.connect_wifi(&ssid_click, None);
                             } else {
                                 this.selected_ssid = Some(ssid_click.clone());
-                                this.password_input.clear();
+                                this.password_input.update(cx, |state, cx| {
+                                    state.set_value("", window, cx);
+                                    state.focus(window, cx);
+                                });
                             }
                             cx.emit(SharedPanelEvent::SyncWindow);
                             cx.notify();
@@ -246,8 +249,8 @@ pub fn render_wifi(
                     ),
             );
 
+            let _ = &pass_placeholder;
             if state.selected_ssid.as_deref() == Some(&ap.ssid) {
-                let ssid_conn = ap.ssid.clone();
                 list = list.child(
                     div()
                         .w_full()
@@ -256,14 +259,22 @@ pub fn render_wifi(
                         .items_center()
                         .gap(px(8.0))
                         .child(
-                            Input::from_state("bar-dash-wifi-pass", &state.password_input)
-                                .placeholder(pass_placeholder.clone())
-                                .masked(true)
-                                .focused(true)
-                                .h_px(38.0)
-                                .flex_1(true)
+                            div()
+                                .flex_1()
+                                .h(px(38.0))
+                                .px(px(12.0))
                                 .rounded(px(12.0))
-                                .bg(style::surface(theme)),
+                                .bg(style::surface(theme))
+                                .border_1()
+                                .border_color(theme.outline_variant().opacity(0.40))
+                                .flex()
+                                .items_center()
+                                .child(
+                                    Input::new(&state.password_input)
+                                        .appearance(false)
+                                        .bordered(false)
+                                        .w_full(),
+                                ),
                         )
                         .child(
                             div()
@@ -279,15 +290,8 @@ pub fn render_wifi(
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    let pwd = this.password_input.text();
-                                    if let Some(s) = cx.try_global::<AppState>() {
-                                        s.network.connect_wifi(&ssid_conn, Some(&pwd));
-                                    }
-                                    this.password_input.clear();
-                                    this.selected_ssid = None;
-                                    cx.emit(SharedPanelEvent::SyncWindow);
-                                    cx.notify();
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.submit_wifi_password(Some(window), cx);
                                 }))
                                 .child(connect_label.clone()),
                         ),

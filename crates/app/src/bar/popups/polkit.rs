@@ -2,12 +2,13 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    App, BoxShadow, ColorExt, Context, EventEmitter, FocusHandle, FontWeight, IntoElement,
-    KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Render, Size, Task, Window,
-    div, point, px, svg,
+    AnyWindowHandle, App, BoxShadow, ColorExt, Context, Entity, EventEmitter, FocusHandle,
+    Focusable as _, FontWeight, IntoElement, KeyDownEvent, Pixels, Render, Size, Subscription,
+    Task, Window, div, point, px, svg,
 };
+use gpui_component::input::{Input, InputEvent, InputState};
 use services::{AppState, CapsuleAnimation, PolkitAuthRequest};
-use ui::components::{Button, ButtonVariant, Input, InputState};
+use ui::components::{Button, ButtonVariant};
 use ui::theme::Theme;
 
 use super::{PopupEvent, animator::PolkitAnimator};
@@ -31,7 +32,9 @@ pub fn compute_target_size(has_error: bool, message: &str) -> Size<Pixels> {
 
 pub struct BarPolkit {
     pub request: Option<PolkitAuthRequest>,
-    pub password_input: InputState,
+    pub password_input: Entity<InputState>,
+    _password_sub: Subscription,
+    window_handle: AnyWindowHandle,
     pub error: Option<String>,
     pub authenticating: bool,
     pub animator: Option<PolkitAnimator>,
@@ -46,7 +49,7 @@ pub struct BarPolkit {
 impl EventEmitter<PopupEvent> for BarPolkit {}
 
 impl BarPolkit {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let polkit_task = if cx.has_global::<AppState>() {
             let service = cx.global::<AppState>().polkit.clone();
             Some(cx.spawn(async move |this, cx| {
@@ -66,9 +69,39 @@ impl BarPolkit {
             None
         };
 
+        let placeholder = if cx.has_global::<AppState>() {
+            cx.global::<AppState>().language.get("authenticate")
+        } else {
+            "Autenticar".to_string()
+        };
+        let password_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(placeholder)
+        });
+        let password_sub =
+            cx.subscribe(
+                &password_input,
+                |this, _, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        if this.error.take().is_some() {
+                            this.update_target_size();
+                            cx.emit(PopupEvent::RequestAnimationFrame);
+                        }
+                        cx.notify();
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        this.submit(cx);
+                    }
+                    _ => {}
+                },
+            );
+
         let mut polkit = Self {
             request: None,
-            password_input: InputState::new("").with_focused(true).with_max_len(120),
+            password_input,
+            _password_sub: password_sub,
+            window_handle: window.window_handle(),
             error: None,
             authenticating: false,
             animator: None,
@@ -83,8 +116,23 @@ impl BarPolkit {
         polkit
     }
 
-    pub fn focus_handle(&self) -> FocusHandle {
-        self.focus.clone()
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.password_input.read(cx).focus_handle(cx)
+    }
+
+    fn clear_password_deferred(&self, focus: bool, cx: &mut App) {
+        let input = self.password_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    if focus {
+                        s.focus(window, cx);
+                    }
+                });
+            });
+        });
     }
 
     pub fn is_open(&self) -> bool {
@@ -130,7 +178,7 @@ impl BarPolkit {
             };
 
         self.is_open = true;
-        self.password_input.clear();
+        self.clear_password_deferred(true, cx);
         self.error = None;
         self.authenticating = false;
 
@@ -190,7 +238,7 @@ impl BarPolkit {
         }
     }
 
-    pub fn process_requests(&mut self, cx: &App) -> bool {
+    pub fn process_requests(&mut self, cx: &mut App) -> bool {
         if self.request.is_some() || self.authenticating {
             return false;
         }
@@ -205,7 +253,7 @@ impl BarPolkit {
         };
         self.request = Some(request);
         self.responder = Some(responder);
-        self.password_input.clear();
+        self.clear_password_deferred(true, cx);
         self.error = None;
         self.authenticating = false;
         self.update_target_size();
@@ -222,7 +270,7 @@ impl BarPolkit {
     }
 
     pub fn submit(&mut self, cx: &mut Context<Self>) {
-        if self.authenticating || self.password_input.is_empty() {
+        if self.authenticating || self.password_input.read(cx).value().is_empty() {
             return;
         }
         let Some(request) = &self.request else {
@@ -231,8 +279,8 @@ impl BarPolkit {
         let user = request.user_name.clone();
         let cookie = request.cookie.clone();
         let response_cookie = cookie.clone();
-        let password = self.password_input.text();
-        self.password_input.clear();
+        let password = self.password_input.read(cx).value().to_string();
+        self.clear_password_deferred(false, cx);
         let timeout_error = if cx.has_global::<AppState>() {
             cx.global::<AppState>().language.get("polkit.timeout")
         } else {
@@ -297,12 +345,16 @@ impl BarPolkit {
             let _ = responder.send(result);
         }
         self.request = None;
-        self.password_input.clear();
         self.error = None;
         self.authenticating = false;
     }
 
-    pub fn handle_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub fn handle_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = event.keystroke.key.as_str();
 
         if key == "escape" || (key == "f4" && event.keystroke.modifiers.alt) {
@@ -319,21 +371,16 @@ impl BarPolkit {
 
         if self.authenticating {
             cx.stop_propagation();
-            return;
-        }
-
-        if self.password_input.handle_key_down(event, cx) {
-            if self.error.take().is_some() {
-                self.update_target_size();
-                cx.emit(PopupEvent::RequestAnimationFrame);
-            }
-            cx.notify();
-            cx.stop_propagation();
         }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.handle_key_down(event, cx);
+    fn capture_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.handle_key_down(event, window, cx);
     }
 }
 
@@ -398,46 +445,38 @@ impl Render for BarPolkit {
             "Autenticar".to_string()
         };
 
-        let enabled = !self.authenticating && !self.password_input.is_empty();
+        let _ = password_placeholder;
+        let enabled = !self.authenticating && !self.password_input.read(cx).value().is_empty();
 
-        let field = Input::from_state("polkit-bar-password", &self.password_input)
-            .placeholder(password_placeholder)
-            .masked(true)
-            .focused(true)
-            .disabled(self.authenticating)
-            .error(self.error.is_some())
-            .prefix(
-                svg()
-                    .path("lock.svg")
-                    .size(px(16.0))
-                    .flex_shrink_0()
-                    .text_color(theme.on_surface_variant())
-                    .into_any_element(),
-            )
-            .h_px(40.0)
+        let field = div()
+            .w_full()
+            .h(px(40.0))
+            .px(px(12.0))
             .rounded(px(8.0))
             .bg(theme.surface_container_high())
+            .border_1()
             .border_color(if self.error.is_some() {
                 theme.red()
             } else {
                 theme.outline_variant().opacity(0.40)
             })
-            .on_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                let theme = cx.global::<Theme>().clone();
-                this.password_input.handle_mouse_down(event, window, &theme);
-                cx.notify();
-            }))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if this.password_input.is_dragging {
-                    let theme = cx.global::<Theme>().clone();
-                    this.password_input.handle_mouse_move(event, window, &theme);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                this.password_input.handle_mouse_up(event);
-                cx.notify();
-            }));
+            .flex()
+            .items_center()
+            .child(
+                Input::new(&self.password_input)
+                    .disabled(self.authenticating)
+                    .appearance(false)
+                    .bordered(false)
+                    .w_full()
+                    .prefix(
+                        svg()
+                            .path("lock.svg")
+                            .size(px(16.0))
+                            .flex_shrink_0()
+                            .text_color(theme.on_surface_variant())
+                            .into_any_element(),
+                    ),
+            );
 
         let modal_shadow = BoxShadow {
             color: gpui::black().opacity(0.35).into(),
@@ -584,7 +623,7 @@ impl Render for BarPolkit {
         div()
             .id("polkit-backdrop")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
+            .capture_key_down(cx.listener(Self::capture_key_down))
             .absolute()
             .inset_0()
             .overflow_hidden()

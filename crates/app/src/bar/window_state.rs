@@ -118,7 +118,20 @@ impl WindowState {
         }
 
         if desired_keyboard == KeyboardInteractivity::Exclusive {
-            window.focus(focus_handle, cx);
+            let target_focus = if polkit.read(cx).is_open() {
+                polkit.read(cx).focus_handle(cx)
+            } else if launcher.read(cx).is_open() {
+                launcher.read(cx).focus_handle(cx)
+            } else if shared_panel.is_open() {
+                shared_panel
+                    .current_focus_handle(cx)
+                    .unwrap_or_else(|| focus_handle.clone())
+            } else {
+                focus_handle.clone()
+            };
+            if !target_focus.contains_focused(window, cx) {
+                window.focus(&target_focus, cx);
+            }
         }
     }
 

@@ -245,8 +245,8 @@ impl Bar {
         }));
 
         let focus_handle = cx.focus_handle();
-        let launcher = cx.new(popups::launcher::BarLauncher::new);
-        let polkit = cx.new(popups::polkit::BarPolkit::new);
+        let launcher = cx.new(|cx| popups::launcher::BarLauncher::new(window, cx));
+        let polkit = cx.new(|cx| popups::polkit::BarPolkit::new(window, cx));
         let shared_panel = shared_panel::SharedPanelManager::new(window, cx);
 
         let mut subscriptions = vec![sub];
@@ -834,21 +834,25 @@ impl Render for Bar {
             .track_focus(&self.focus_handle)
             .key_context("capsule-bar")
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if !this.focus_handle.is_focused(window) {
+                    return;
+                }
                 if this.polkit.read(cx).is_open() {
-                    this.polkit.update(cx, |p, cx| p.handle_key_down(event, cx));
+                    this.polkit
+                        .update(cx, |p, cx| p.handle_key_down(event, window, cx));
                     this.sync_window_state(window, cx);
                     cx.stop_propagation();
                     return;
                 }
                 if this.launcher.read(cx).is_open() {
                     this.launcher
-                        .update(cx, |l, cx| l.handle_key_down(event, cx));
+                        .update(cx, |l, cx| l.handle_key_down(event, window, cx));
                     this.sync_window_state(window, cx);
                     cx.stop_propagation();
                     return;
                 }
                 if this.shared_panel.is_open() {
-                    this.shared_panel.handle_key_down(event, cx);
+                    this.shared_panel.handle_key_down(event, window, cx);
                     this.sync_window_state(window, cx);
                     cx.stop_propagation();
                 }

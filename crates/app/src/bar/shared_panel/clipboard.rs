@@ -1,10 +1,11 @@
 use gpui::prelude::*;
+use gpui::{AnyWindowHandle, Entity, Focusable as _, Subscription};
 use gpui::{
-    App, ColorExt, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Render, ScrollHandle, Size, Window, div, img, px, svg,
+    App, ColorExt, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Pixels, Render,
+    ScrollHandle, Size, Window, div, img, px, svg,
 };
+use gpui_component::input::{Input, InputEvent, InputState};
 use services::{AppState, ClipboardItem, Snippet};
-use ui::components::{Input, InputState};
 use ui::theme::Theme;
 
 use super::{SharedPanelEvent, SharedPanelItem};
@@ -22,7 +23,11 @@ pub enum ClipboardTab {
 }
 
 pub struct ClipboardModule {
-    pub search_input: InputState,
+    pub search_input: Entity<InputState>,
+    _search_sub: Subscription,
+    input_focus: FocusHandle,
+    window_handle: AnyWindowHandle,
+    query: String,
     pub tab: ClipboardTab,
     pub selected: usize,
     pub items: Vec<ClipboardItem>,
@@ -34,9 +39,27 @@ pub struct ClipboardModule {
 pub type ClipboardState = ClipboardModule;
 
 impl ClipboardModule {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let placeholder = cx
+            .try_global::<AppState>()
+            .map(|state| state.language.get("clipboard.search_placeholder"))
+            .unwrap_or_else(|| "Buscar en el portapapeles...".to_string());
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input_focus = search_input.read(cx).focus_handle(cx);
+        let search_sub = cx.subscribe(&search_input, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query = state.read(cx).value().to_string();
+                this.selected = 0;
+                this.scroll.scroll_to_item(0);
+                cx.notify();
+            }
+        });
         Self {
-            search_input: InputState::new("").with_max_len(120),
+            search_input,
+            _search_sub: search_sub,
+            input_focus,
+            window_handle: window.window_handle(),
+            query: String::new(),
             tab: ClipboardTab::History,
             selected: 0,
             items: Vec::new(),
@@ -51,14 +74,24 @@ impl ClipboardModule {
             self.items = state.clipboard.fetch_history();
             self.snippets = state.clipboard.get_snippets();
         }
-        self.search_input.clear();
+        self.query.clear();
+        let input = self.search_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    s.focus(window, cx);
+                });
+            });
+        });
         self.selected = 0;
         self.scroll.scroll_to_item(0);
         cx.notify();
     }
 
     pub fn filtered_history(&self) -> Vec<&ClipboardItem> {
-        let q = self.search_input.text().to_lowercase();
+        let q = self.query.to_lowercase();
         self.items
             .iter()
             .filter(|item| {
@@ -72,7 +105,7 @@ impl ClipboardModule {
     }
 
     pub fn filtered_snippets(&self) -> Vec<&Snippet> {
-        let q = self.search_input.text().to_lowercase();
+        let q = self.query.to_lowercase();
         self.snippets
             .iter()
             .filter(|s| {
@@ -166,7 +199,12 @@ impl ClipboardModule {
         cx.notify();
     }
 
-    pub fn handle_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub fn handle_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = event.keystroke.key.as_str();
         if key == "escape" {
             cx.emit(SharedPanelEvent::Close);
@@ -256,17 +294,10 @@ impl ClipboardModule {
             cx.stop_propagation();
             return;
         }
-
-        if self.search_input.handle_key_down(event, cx) {
-            self.selected = 0;
-            self.scroll.scroll_to_item(0);
-            cx.notify();
-            cx.stop_propagation();
-        }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.handle_key_down(event, cx);
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.handle_key_down(event, window, cx);
     }
 }
 
@@ -281,7 +312,7 @@ impl SharedPanelItem for ClipboardModule {
     }
 
     fn focus_handle(&self) -> Option<FocusHandle> {
-        Some(self.focus.clone())
+        Some(self.input_focus.clone())
     }
 
     fn needs_exclusive_keyboard(&self) -> bool {
@@ -310,7 +341,7 @@ impl Render for ClipboardModule {
             .unwrap_or_else(|| "Plantillas".to_string());
 
         let is_history = self.tab == ClipboardTab::History;
-        let is_searching = !self.search_input.is_empty();
+        let is_searching = !self.query.is_empty();
 
         let empty_label = if is_searching {
             language
@@ -334,40 +365,19 @@ impl Render for ClipboardModule {
             .map(|l| l.get("clipboard.copy_hint"))
             .unwrap_or_else(|| "↑↓←→ navegar · Enter copiar · Tab cambiar".to_string());
 
+        let _ = placeholder;
         let search_bar = div().flex_1().h(px(40.0)).flex().items_center().child(
-            Input::from_state("bar-clipboard-search", &self.search_input)
-                .placeholder(placeholder)
+            Input::new(&self.search_input)
+                .cleanable(true)
+                .appearance(false)
+                .bordered(false)
+                .w_full()
                 .prefix(
                     svg()
                         .path("search.svg")
                         .size(px(16.0))
-                        .text_color(theme.foreground_muted())
-                        .into_any_element(),
-                )
-                .padding_x(px(0.0))
-                .gap(px(10.0))
-                .w_full()
-                .h_px(36.0)
-                .text_size(px(13.5))
-                .bg(gpui::transparent_black())
-                .border_color(gpui::transparent_black())
-                .focused_border_color(gpui::transparent_black())
-                .on_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    let theme = cx.global::<Theme>().clone();
-                    this.search_input.handle_mouse_down(event, window, &theme);
-                    cx.notify();
-                }))
-                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                    if this.search_input.is_dragging {
-                        let theme = cx.global::<Theme>().clone();
-                        this.search_input.handle_mouse_move(event, window, &theme);
-                        cx.notify();
-                    }
-                }))
-                .on_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                    this.search_input.handle_mouse_up(event);
-                    cx.notify();
-                })),
+                        .text_color(theme.foreground_muted()),
+                ),
         );
 
         let clear_hover = theme.red().opacity(0.18);
@@ -1068,7 +1078,7 @@ impl Render for ClipboardModule {
         div()
             .id("bar-clipboard-panel")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
+            .capture_key_down(cx.listener(Self::key_down))
             .size_full()
             .p(px(14.0))
             .flex()

@@ -6,12 +6,13 @@ pub mod subviews;
 use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
+use gpui::{AnyWindowHandle, Entity, Subscription};
 use gpui::{
     App, BoxShadow, ColorExt, Context, EventEmitter, FocusHandle, IntoElement, MouseButton,
     MouseMoveEvent, Pixels, Render, Size, Task, Window, div, point, px,
 };
+use gpui_component::input::{InputEvent, InputState};
 use services::AppState;
-use ui::components::InputState;
 use ui::theme::Theme;
 use ui::tracker::DimensionTracker;
 
@@ -36,7 +37,9 @@ pub struct DashboardModule {
     pub overlay_closing: bool,
     pub overlay_task: Option<Task<()>>,
     pub selected_ssid: Option<String>,
-    pub password_input: InputState,
+    pub password_input: Entity<InputState>,
+    _password_sub: Subscription,
+    window_handle: AnyWindowHandle,
     pub volume_bounds: DimensionTracker,
     pub input_volume_bounds: DimensionTracker,
     pub brightness_bounds: DimensionTracker,
@@ -52,7 +55,21 @@ pub struct DashboardModule {
 pub type DashboardState = DashboardModule;
 
 impl DashboardModule {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let password_placeholder = cx
+            .try_global::<AppState>()
+            .map(|s| s.language.get("quick_settings.password_placeholder"))
+            .unwrap_or_else(|| "Contraseña".to_string());
+        let password_input = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder(password_placeholder)
+        });
+        let password_sub = cx.subscribe(&password_input, |this, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.submit_wifi_password(None, cx);
+            }
+        });
         Self {
             view: DashboardSubView::Home,
             overlay_view: None,
@@ -61,7 +78,9 @@ impl DashboardModule {
             overlay_closing: false,
             overlay_task: None,
             selected_ssid: None,
-            password_input: InputState::new("").with_max_len(128),
+            password_input,
+            _password_sub: password_sub,
+            window_handle: window.window_handle(),
             volume_bounds: DimensionTracker::new(),
             input_volume_bounds: DimensionTracker::new(),
             brightness_bounds: DimensionTracker::new(),
@@ -114,6 +133,38 @@ impl DashboardModule {
         }));
     }
 
+    pub(super) fn clear_password_deferred(&self, cx: &mut Context<Self>) {
+        let input = self.password_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| s.set_value("", window, cx));
+            });
+        });
+    }
+
+    pub(super) fn submit_wifi_password(
+        &mut self,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ssid) = self.selected_ssid.take() else {
+            return;
+        };
+        let pwd = self.password_input.read(cx).value().to_string();
+        if let Some(state) = cx.try_global::<AppState>() {
+            state.network.connect_wifi(&ssid, Some(&pwd));
+        }
+        if let Some(window) = window {
+            self.password_input
+                .update(cx, |s, cx| s.set_value("", window, cx));
+        } else {
+            self.clear_password_deferred(cx);
+        }
+        cx.emit(SharedPanelEvent::SyncWindow);
+        cx.notify();
+    }
+
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.view = DashboardSubView::Home;
         self.overlay_view = None;
@@ -122,7 +173,7 @@ impl DashboardModule {
         self.overlay_closing = false;
         self.overlay_task = None;
         self.selected_ssid = None;
-        self.password_input.clear();
+        self.clear_password_deferred(cx);
         self.dragging_volume = false;
         self.dragging_input_volume = false;
         self.dragging_brightness = false;
@@ -196,7 +247,7 @@ impl Render for DashboardModule {
         let mut root = div()
             .id("shared-panel-dashboard")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
+            .capture_key_down(cx.listener(Self::key_down))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if this.dragging_volume {
                     this.volume_at(f32::from(event.position.x), cx);

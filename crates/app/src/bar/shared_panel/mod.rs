@@ -136,13 +136,13 @@ impl SharedPanelManager {
             screen_width: px(1920.0),
             screen_height: px(1080.0),
             calendar: cx.new(|cx| calendar::CalendarModule::new(window, cx)),
-            dashboard: cx.new(dashboard::DashboardModule::new),
+            dashboard: cx.new(|cx| dashboard::DashboardModule::new(window, cx)),
             tray: cx.new(tray_menu::TrayModule::new),
             media: cx.new(media::MediaModule::new),
             power: cx.new(power::PowerModule::new),
             notification_popup: cx.new(notification_popup::NotificationPopupModule::new),
-            clipboard: cx.new(clipboard::ClipboardModule::new),
-            emoji: cx.new(emoji::EmojiModule::new),
+            clipboard: cx.new(|cx| clipboard::ClipboardModule::new(window, cx)),
+            emoji: cx.new(|cx| emoji::EmojiModule::new(window, cx)),
             record: cx.new(record::RecordModule::new),
         }
     }
@@ -402,18 +402,23 @@ impl SharedPanelManager {
         }
     }
 
-    pub fn handle_key_down(&mut self, event: &KeyDownEvent, cx: &mut App) {
+    pub fn handle_key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
         match self.active_module {
             Some(SharedPanelModule::Dashboard) => {
                 self.dashboard
-                    .update(cx, |m, cx| m.handle_key_down(event, cx));
+                    .update(cx, |m, cx| m.handle_key_down(event, window, cx));
             }
             Some(SharedPanelModule::Clipboard) => {
                 self.clipboard
-                    .update(cx, |m, cx| m.handle_key_down(event, cx));
+                    .update(cx, |m, cx| m.handle_key_down(event, window, cx));
             }
             Some(SharedPanelModule::Emoji) => {
-                self.emoji.update(cx, |m, cx| m.handle_key_down(event, cx));
+                self.emoji
+                    .update(cx, |m, cx| m.handle_key_down(event, window, cx));
+            }
+            Some(SharedPanelModule::Calendar) => {
+                self.calendar
+                    .update(cx, |m, cx| m.handle_key_down(event, window, cx));
             }
             _ => {
                 if event.keystroke.key == "escape" {

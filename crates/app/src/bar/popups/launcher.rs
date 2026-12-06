@@ -2,12 +2,12 @@ use std::time::{Duration, Instant};
 
 use gpui::prelude::*;
 use gpui::{
-    AnyElement, BoxShadow, ColorExt, Context, DurationWithEasing, EventEmitter, FocusHandle,
-    FontWeight, IntoElement, KeyDownEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Render,
-    ScrollHandle, Size, Task, Window, div, point, px, svg,
+    AnyElement, AnyWindowHandle, App, BoxShadow, ColorExt, Context, DurationWithEasing as _,
+    Entity, EventEmitter, FocusHandle, Focusable as _, FontWeight, IntoElement, KeyDownEvent,
+    Render, ScrollHandle, Size, Subscription, Task, Window, div, point, px, svg,
 };
+use gpui_component::input::{Input, InputEvent, InputState};
 use services::{AppState, Application, CapsuleAnimation, LauncherService};
-use ui::components::{Input, InputState};
 use ui::theme::Theme;
 
 use super::{PopupEvent, animator::LauncherAnimator};
@@ -17,7 +17,9 @@ pub const LAUNCHER_WIDTH: f32 = 540.0;
 pub const LAUNCHER_HEIGHT: f32 = 460.0;
 
 pub struct BarLauncher {
-    pub search_input: InputState,
+    pub search_input: Entity<InputState>,
+    _search_sub: Subscription,
+    window_handle: AnyWindowHandle,
     pub query: String,
     pub apps: Vec<Application>,
     pub calculator: Option<String>,
@@ -35,7 +37,7 @@ pub struct BarLauncher {
 impl EventEmitter<PopupEvent> for BarLauncher {}
 
 impl BarLauncher {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let service = if cx.has_global::<AppState>() {
             cx.global::<AppState>().launcher.clone()
         } else {
@@ -52,8 +54,33 @@ impl BarLauncher {
             }
         });
 
+        let placeholder = if cx.has_global::<AppState>() {
+            cx.global::<AppState>()
+                .language
+                .get("launcher.search_placeholder")
+        } else {
+            "Buscar aplicaciones o calcular...".to_string()
+        };
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let search_sub =
+            cx.subscribe(
+                &search_input,
+                |this, state, event: &InputEvent, cx| match event {
+                    InputEvent::Change => {
+                        let query = state.read(cx).value().to_string();
+                        this.apply_query(query, cx);
+                    }
+                    InputEvent::PressEnter { .. } => {
+                        this.activate_selected(cx);
+                    }
+                    _ => {}
+                },
+            );
+
         Self {
-            search_input: InputState::new("").with_focused(true).with_max_len(120),
+            search_input,
+            _search_sub: search_sub,
+            window_handle: window.window_handle(),
             query: String::new(),
             apps: Vec::new(),
             calculator: None,
@@ -69,8 +96,8 @@ impl BarLauncher {
         }
     }
 
-    pub fn focus_handle(&self) -> FocusHandle {
-        self.focus.clone()
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.search_input.read(cx).focus_handle(cx)
     }
 
     pub fn is_open(&self) -> bool {
@@ -108,7 +135,7 @@ impl BarLauncher {
             };
 
         self.is_open = true;
-        self.search_input.clear();
+        self.clear_search_deferred(true, cx);
         self.query.clear();
         self.apps = self.service.search("");
         self.calculator = None;
@@ -170,10 +197,22 @@ impl BarLauncher {
         self.apps.len() + usize::from(self.calculator.is_some())
     }
 
-    pub fn update_search(&mut self, query: String, cx: &mut Context<Self>) {
-        if self.search_input.text() != query {
-            self.search_input.set_text(&query);
-        }
+    fn clear_search_deferred(&self, focus: bool, cx: &mut Context<Self>) {
+        let input = self.search_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    if focus {
+                        s.focus(window, cx);
+                    }
+                });
+            });
+        });
+    }
+
+    fn apply_query(&mut self, query: String, cx: &mut Context<Self>) {
         self.query = query.clone();
         self.calculator = services::launcher::calculator::evaluate(&query);
         self.apps = self.service.search(&query);
@@ -184,9 +223,17 @@ impl BarLauncher {
         cx.notify();
     }
 
-    pub fn reset_search(&mut self, cx: &mut Context<Self>) {
-        self.search_input.clear();
-        self.update_search(String::new(), cx);
+    pub fn update_search(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.search_input.read(cx).value().as_ref() != query {
+            let q = query.clone();
+            self.search_input
+                .update(cx, |s, cx| s.set_value(q, window, cx));
+        }
+        self.apply_query(query, cx);
+    }
+
+    pub fn reset_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.update_search(String::new(), window, cx);
         self.mouse_moved = false;
 
         let service = self.service.clone();
@@ -249,14 +296,20 @@ impl BarLauncher {
         self.close(cx);
     }
 
-    pub fn handle_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub fn handle_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = event.keystroke.key.as_str();
         let control = event.keystroke.modifiers.control || event.keystroke.modifiers.platform;
         let shift = event.keystroke.modifiers.shift;
+        let query_empty = self.search_input.read(cx).value().is_empty();
 
         if key == "escape" {
-            if !self.search_input.is_empty() {
-                self.reset_search(cx);
+            if !query_empty {
+                self.reset_search(window, cx);
             } else {
                 self.close(cx);
             }
@@ -282,7 +335,7 @@ impl BarLauncher {
             return;
         }
 
-        if (key == "left" || key == "right") && !shift && !control && self.search_input.is_empty() {
+        if (key == "left" || key == "right") && !shift && !control && query_empty {
             self.navigate(if key == "left" { -1 } else { 1 }, 0, cx);
             cx.stop_propagation();
             return;
@@ -291,18 +344,16 @@ impl BarLauncher {
         if key == "tab" && !control {
             self.navigate(if shift { -1 } else { 1 }, 0, cx);
             cx.stop_propagation();
-            return;
-        }
-
-        if self.search_input.handle_key_down(event, cx) {
-            let text = self.search_input.text();
-            self.update_search(text, cx);
-            cx.stop_propagation();
         }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.handle_key_down(event, cx);
+    fn capture_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.handle_key_down(event, window, cx);
     }
 
     fn render_calculator_tile(
@@ -515,38 +566,30 @@ impl Render for BarLauncher {
         let blur_progress = (anim.backdrop_opacity / 0.40).clamp(0.0, 1.0);
         let duration = Duration::from_millis(200);
 
-        let search_bar = Input::from_state("bar-launcher-search", &self.search_input)
-            .placeholder(placeholder)
-            .cleanable(true)
+        let _ = placeholder;
+        let search_bar = div()
             .w_full()
-            .h_px(44.0)
+            .h(px(44.0))
+            .px(px(14.0))
             .rounded_full()
             .bg(theme.surface_container())
+            .border_1()
             .border_color(theme.outline_variant().opacity(0.40))
-            .focused_border_color(theme.primary())
-            .prefix(
-                svg()
-                    .path("search.svg")
-                    .size(px(17.0))
-                    .text_color(theme.on_surface_variant()),
-            )
-            .on_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                let theme = cx.global::<Theme>().clone();
-                this.search_input.handle_mouse_down(event, window, &theme);
-                cx.notify();
-            }))
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if this.search_input.is_dragging {
-                    let theme = cx.global::<Theme>().clone();
-                    this.search_input.handle_mouse_move(event, window, &theme);
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                this.search_input.handle_mouse_up(event);
-                cx.notify();
-            }))
-            .on_clear(cx.listener(|this, _, _, cx| this.reset_search(cx)));
+            .flex()
+            .items_center()
+            .child(
+                Input::new(&self.search_input)
+                    .cleanable(true)
+                    .appearance(false)
+                    .bordered(false)
+                    .w_full()
+                    .prefix(
+                        svg()
+                            .path("search.svg")
+                            .size(px(17.0))
+                            .text_color(theme.on_surface_variant()),
+                    ),
+            );
 
         let count = self.count();
         let content = if count == 0 {
@@ -701,7 +744,7 @@ impl Render for BarLauncher {
         div()
             .id("bar-launcher-backdrop")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
+            .capture_key_down(cx.listener(Self::capture_key_down))
             .absolute()
             .inset_0()
             .overflow_hidden()

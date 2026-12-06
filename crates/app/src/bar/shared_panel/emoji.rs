@@ -1,10 +1,11 @@
 use gpui::prelude::*;
+use gpui::{AnyWindowHandle, Entity, Focusable as _, Subscription};
 use gpui::{
-    App, ColorExt, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Render, Size, Window, div, px, svg,
+    App, ColorExt, Context, EventEmitter, FocusHandle, IntoElement, KeyDownEvent, Pixels, Render,
+    Size, Window, div, px, svg,
 };
+use gpui_component::input::{Input, InputEvent, InputState};
 use services::{AppState, EmojiItem, EmojiService};
-use ui::components::{Input, InputState};
 use ui::theme::Theme;
 
 use super::{SharedPanelEvent, SharedPanelItem};
@@ -28,7 +29,11 @@ pub const CATEGORIES: &[(Option<&'static str>, &str)] = &[
 ];
 
 pub struct EmojiModule {
-    pub search_input: InputState,
+    pub search_input: Entity<InputState>,
+    _search_sub: Subscription,
+    input_focus: FocusHandle,
+    window_handle: AnyWindowHandle,
+    query: String,
     pub category: Option<&'static str>,
     pub selected: usize,
     pub page: usize,
@@ -38,9 +43,27 @@ pub struct EmojiModule {
 pub type EmojiState = EmojiModule;
 
 impl EmojiModule {
-    pub fn new(cx: &mut Context<Self>) -> Self {
+    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let placeholder = cx
+            .try_global::<AppState>()
+            .map(|state| state.language.get("emoji.search_placeholder"))
+            .unwrap_or_else(|| "Search emojis...".to_string());
+        let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
+        let input_focus = search_input.read(cx).focus_handle(cx);
+        let search_sub = cx.subscribe(&search_input, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                this.query = state.read(cx).value().to_string();
+                this.selected = 0;
+                this.page = 0;
+                cx.notify();
+            }
+        });
         Self {
-            search_input: InputState::new("").with_max_len(60),
+            search_input,
+            _search_sub: search_sub,
+            input_focus,
+            window_handle: window.window_handle(),
+            query: String::new(),
             category: None,
             selected: 0,
             page: 0,
@@ -49,7 +72,17 @@ impl EmojiModule {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
-        self.search_input.clear();
+        self.query.clear();
+        let input = self.search_input.clone();
+        let handle = self.window_handle;
+        cx.defer(move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                input.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    s.focus(window, cx);
+                });
+            });
+        });
         self.category = None;
         self.selected = 0;
         self.page = 0;
@@ -58,7 +91,7 @@ impl EmojiModule {
 
     pub fn filtered_emojis(&self) -> Vec<&'static EmojiItem> {
         let all = EmojiService::new().load_emojis();
-        let q = self.search_input.text().to_lowercase();
+        let q = self.query.to_lowercase();
         all.iter()
             .filter(|e| {
                 if let Some(cat) = self.category
@@ -92,7 +125,12 @@ impl EmojiModule {
         cx.emit(SharedPanelEvent::Close);
     }
 
-    pub fn handle_key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    pub fn handle_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let key = event.keystroke.key.as_str();
         if key == "escape" {
             cx.emit(SharedPanelEvent::Close);
@@ -179,17 +217,10 @@ impl EmojiModule {
             cx.stop_propagation();
             return;
         }
-
-        if self.search_input.handle_key_down(event, cx) {
-            self.selected = 0;
-            self.page = 0;
-            cx.notify();
-            cx.stop_propagation();
-        }
     }
 
-    fn key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
-        self.handle_key_down(event, cx);
+    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.handle_key_down(event, window, cx);
     }
 }
 
@@ -204,7 +235,7 @@ impl SharedPanelItem for EmojiModule {
     }
 
     fn focus_handle(&self) -> Option<FocusHandle> {
-        Some(self.focus.clone())
+        Some(self.input_focus.clone())
     }
 
     fn needs_exclusive_keyboard(&self) -> bool {
@@ -227,6 +258,7 @@ impl Render for EmojiModule {
             .map(|l| l.get("emoji.no_emojis"))
             .unwrap_or_else(|| "No se encontraron emojis".to_string());
 
+        let _ = placeholder;
         let search_bar = div()
             .w_full()
             .h(px(40.0))
@@ -235,39 +267,17 @@ impl Render for EmojiModule {
             .flex()
             .items_center()
             .child(
-                Input::from_state("bar-emoji-search", &self.search_input)
-                    .placeholder(placeholder)
+                Input::new(&self.search_input)
+                    .cleanable(true)
+                    .appearance(false)
+                    .bordered(false)
+                    .w_full()
                     .prefix(
                         svg()
                             .path("search.svg")
                             .size(px(16.0))
-                            .text_color(theme.foreground_muted())
-                            .into_any_element(),
-                    )
-                    .padding_x(px(0.0))
-                    .gap(px(10.0))
-                    .w_full()
-                    .h_px(36.0)
-                    .text_size(px(13.5))
-                    .bg(gpui::transparent_black())
-                    .border_color(gpui::transparent_black())
-                    .focused_border_color(gpui::transparent_black())
-                    .on_mouse_down(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                        let theme = cx.global::<Theme>().clone();
-                        this.search_input.handle_mouse_down(event, window, &theme);
-                        cx.notify();
-                    }))
-                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                        if this.search_input.is_dragging {
-                            let theme = cx.global::<Theme>().clone();
-                            this.search_input.handle_mouse_move(event, window, &theme);
-                            cx.notify();
-                        }
-                    }))
-                    .on_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                        this.search_input.handle_mouse_up(event);
-                        cx.notify();
-                    })),
+                            .text_color(theme.foreground_muted()),
+                    ),
             );
 
         let divider = div()
@@ -562,7 +572,7 @@ impl Render for EmojiModule {
         div()
             .id("bar-emoji-panel")
             .track_focus(&self.focus)
-            .on_key_down(cx.listener(Self::key_down))
+            .capture_key_down(cx.listener(Self::key_down))
             .size_full()
             .p(px(14.0))
             .flex()

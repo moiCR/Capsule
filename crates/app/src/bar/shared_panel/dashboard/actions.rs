@@ -116,7 +116,7 @@ impl DashboardModule {
         }
         self.view = DashboardSubView::Home;
         self.selected_ssid = None;
-        self.password_input.clear();
+        self.clear_password_deferred(cx);
         self.overlay_closing = true;
         self.overlay_anim_start = Some(Instant::now());
         self.spawn_overlay_animation(cx);
