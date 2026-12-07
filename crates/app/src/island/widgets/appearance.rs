@@ -40,7 +40,7 @@ fn control(
     cx: &mut Context<AppearanceModule>,
     direction: Option<i32>,
 ) -> gpui::Stateful<gpui::Div> {
-    let hover = style::hover(theme);
+    let hover = style::ghost_hover(theme);
     div()
         .id(id)
         .size(px(28.0))
@@ -48,7 +48,7 @@ fn control(
         .flex()
         .items_center()
         .justify_center()
-        .rounded_full()
+        .rounded(px(8.0))
         .opacity(if enabled { 1.0 } else { 0.3 })
         .when(enabled, |s| {
             s.cursor_pointer()
@@ -65,7 +65,7 @@ fn control(
             svg()
                 .path(icon)
                 .size(px(14.0))
-                .text_color(theme.foreground_muted()),
+                .text_color(theme.on_surface_variant()),
         )
 }
 
@@ -239,8 +239,8 @@ pub(crate) fn render(
         .id("appearance-carousel")
         .relative()
         .w_full()
-        .h(px(140.0))
-        .flex_shrink_0()
+        .flex_1()
+        .min_h_0()
         .overflow_hidden();
 
     if count == 0 {
@@ -251,7 +251,7 @@ pub(crate) fn render(
         };
         carousel = carousel.flex().items_center().justify_center().child(
             div()
-                .text_size(px(12.0))
+                .text_size(px(12.5))
                 .text_color(theme.foreground_muted())
                 .child(module.text(key, cx)),
         );
@@ -284,11 +284,8 @@ pub(crate) fn render(
                     .rounded(px(style::CARD_RADIUS))
                     .overflow_hidden()
                     .bg(theme.surface_container_high())
-                    .border_2()
-                    .border_color(if index == selected {
-                        theme.primary()
-                    } else {
-                        theme.outline_variant().opacity(0.35)
+                    .when(index == selected, |s| {
+                        s.border_2().border_color(theme.primary())
                     })
                     .opacity(props.opacity)
                     .cursor_pointer()
@@ -335,7 +332,7 @@ pub(crate) fn render(
             );
     }
     carousel = carousel
-        .child(div().absolute().left(px(8.0)).top(px(50.0)).child(control(
+        .child(div().absolute().left(px(4.0)).top(px(50.0)).child(control(
             "appearance-prev",
             "chevron-left.svg",
             selected > 0,
@@ -343,7 +340,7 @@ pub(crate) fn render(
             cx,
             Some(-1),
         )))
-        .child(div().absolute().right(px(8.0)).top(px(50.0)).child(control(
+        .child(div().absolute().right(px(4.0)).top(px(50.0)).child(control(
             "appearance-next",
             "chevron-right.svg",
             selected + 1 < count,
@@ -374,15 +371,15 @@ pub(crate) fn render(
     div()
         .id("appearance-module")
         .size_full()
-        .p(px(14.0))
         .flex()
         .flex_col()
-        .justify_between()
         .font_family(theme.font_family())
         .text_color(theme.foreground())
         .child(
             div()
-                .h(px(28.0))
+                .w_full()
+                .h(px(44.0))
+                .px(px(14.0))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
@@ -395,13 +392,13 @@ pub(crate) fn render(
                         .child(
                             svg()
                                 .path("palette_2.svg")
-                                .size(px(18.0))
-                                .text_color(theme.foreground()),
+                                .size(px(16.0))
+                                .text_color(theme.primary()),
                         )
                         .child(
                             div()
                                 .text_size(px(14.0))
-                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(theme.foreground())
                                 .child(title),
                         ),
@@ -415,19 +412,20 @@ pub(crate) fn render(
                     None,
                 )),
         )
-        .child(carousel)
+        .child(style::hairline(theme))
+        .child(div().flex_1().min_h_0().px(px(16.0)).flex().child(carousel))
+        .child(style::hairline(theme))
         .child(
             div()
-                .h(px(32.0))
+                .w_full()
+                .h(px(44.0))
+                .px(px(14.0))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(div().w(px(80.0)))
                 .child(
                     div()
-                        .flex_1()
-                        .text_center()
                         .text_size(px(12.0))
                         .text_color(theme.foreground_muted())
                         .child(format!(
@@ -437,22 +435,20 @@ pub(crate) fn render(
                         )),
                 )
                 .child(
-                    div().w(px(80.0)).flex().justify_end().child(
-                        Button::new("appearance-apply")
-                            .label(module.text(
-                                if module.pending {
-                                    "dashboard_new.pending"
-                                } else if applied {
-                                    "dashboard_new.applied"
-                                } else {
-                                    "dashboard_new.apply"
-                                },
-                                cx,
-                            ))
-                            .variant(ButtonVariant::Primary)
-                            .disabled(!enabled)
-                            .on_click(cx.listener(|module, _, _, cx| module.apply(cx))),
-                    ),
+                    Button::new("appearance-apply")
+                        .label(module.text(
+                            if module.pending {
+                                "dashboard_new.pending"
+                            } else if applied {
+                                "dashboard_new.applied"
+                            } else {
+                                "dashboard_new.apply"
+                            },
+                            cx,
+                        ))
+                        .variant(ButtonVariant::Primary)
+                        .disabled(!enabled)
+                        .on_click(cx.listener(|module, _, _, cx| module.apply(cx))),
                 ),
         )
 }

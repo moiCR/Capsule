@@ -1,11 +1,11 @@
 use crate::island::module::shelf::ShelfModule;
 use crate::island::widgets::style;
 use gpui::{
-    ColorExt, Context, ExternalDragPayload, FileDragPaths, IntoElement, Pixels, Point, Render,
-    Window, div, img, prelude::*, px, svg,
+    ColorExt, Context, ExternalDragPayload, FileDragPaths, FontWeight, IntoElement, Pixels, Point,
+    Render, Window, div, img, prelude::*, px, svg,
 };
 use services::{AppState, ShelfItem};
-use ui::{components::button::IconButton, theme::Theme};
+use ui::theme::Theme;
 
 pub const COLUMNS: usize = 3;
 pub const WIDTH: f32 = 650.0;
@@ -123,22 +123,16 @@ fn card(
         .h(px(CARD_HEIGHT))
         .flex_shrink_0()
         .p(px(10.0))
-        .rounded(px(radius))
+        .rounded(px(12.0))
         .flex()
         .items_center()
         .gap(px(10.0))
         .bg(if selected {
-            theme.primary_container().opacity(0.65)
+            theme.primary_container()
         } else {
-            theme.surface_container_high()
+            style::subtle_surface(theme)
         })
-        .border_1()
-        .border_color(if selected {
-            theme.primary()
-        } else {
-            theme.outline_variant().opacity(0.35)
-        })
-        .hover_style(move |s| s.bg(theme.surface_container_highest()))
+        .hover_style(move |s| s.bg(style::row_hover(theme)))
         .cursor_grab()
         .on_hover(cx.listener(move |module, &hovered, _, cx| {
             if hovered && module.mouse_moved {
@@ -192,14 +186,26 @@ fn card(
                 ),
         )
         .child(
-            div().absolute().top(px(2.0)).right(px(2.0)).child(
-                IconButton::new(format!("shelf-remove-{}", item.id), "close.svg")
-                    .button_size(20.0)
-                    .icon_size(10.0)
+            div().absolute().top(px(4.0)).right(px(4.0)).child(
+                div()
+                    .id(format!("shelf-remove-{}", item.id))
+                    .size(px(22.0))
+                    .rounded(px(6.0))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover_style(move |s| s.bg(style::ghost_hover(theme)))
                     .on_click(cx.listener(move |module, _, _, cx| {
                         cx.stop_propagation();
                         module.remove(remove_id.clone(), cx);
-                    })),
+                    }))
+                    .child(
+                        svg()
+                            .path("close.svg")
+                            .size(px(11.0))
+                            .text_color(theme.on_surface_variant()),
+                    ),
             ),
         )
 }
@@ -244,22 +250,55 @@ pub fn render(module: &ShelfModule, cx: &mut Context<ShelfModule>) -> gpui::Stat
         }
         gallery = gallery.child(row);
     }
+    let hover = style::ghost_hover(&theme);
+    let body = if module.items.is_empty() {
+        div()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(6.0))
+            .rounded(px(12.0))
+            .border_1()
+            .border_dashed()
+            .border_color(theme.outline_variant().opacity(0.35))
+            .child(
+                svg()
+                    .path("plus.svg")
+                    .size(px(18.0))
+                    .text_color(theme.foreground_muted().opacity(0.7)),
+            )
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(theme.foreground_muted())
+                    .child(empty),
+            )
+            .into_any_element()
+    } else {
+        gallery.into_any_element()
+    };
+
     div()
         .id("shelf-module")
         .size_full()
-        .p(px(12.0))
         .flex()
         .flex_col()
-        .gap(px(8.0))
         .font_family(theme.font_family())
+        .text_color(theme.foreground())
         .on_mouse_move(cx.listener(|module, _, _, _| module.mouse_moved = true))
         .child(
             div()
                 .w_full()
-                .h(px(24.0))
+                .h(px(40.0))
+                .px(px(14.0))
                 .flex_shrink_0()
                 .flex()
                 .items_center()
+                .justify_between()
                 .gap(px(8.0))
                 .child(
                     div()
@@ -270,66 +309,100 @@ pub fn render(module: &ShelfModule, cx: &mut Context<ShelfModule>) -> gpui::Stat
                         .child(
                             div()
                                 .text_size(px(14.0))
-                                .font_weight(gpui::FontWeight::MEDIUM)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .child(title),
                         )
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_size(px(11.5))
                                 .text_color(theme.foreground_muted())
                                 .child(format!("· {count}")),
                         ),
                 )
-                .when(!module.items.is_empty(), |s| {
-                    s.child(
-                        IconButton::new("shelf-copy-all", "pin.svg")
-                            .on_click(cx.listener(|module, _, _, cx| module.copy(true, cx))),
-                    )
-                    .child(
-                        IconButton::new("shelf-clear", "trash.svg")
-                            .on_click(cx.listener(|module, _, _, cx| module.clear(cx))),
-                    )
-                })
                 .child(
-                    IconButton::new("shelf-close", "close.svg")
-                        .on_click(cx.listener(|module, _, _, cx| module.close(cx))),
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.0))
+                        .when(!module.items.is_empty(), |s| {
+                            s.child(
+                                div()
+                                    .id("shelf-copy-all")
+                                    .size(px(28.0))
+                                    .rounded(px(8.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover_style(move |h| h.bg(hover))
+                                    .on_click(cx.listener(|module, _, _, cx| module.copy(true, cx)))
+                                    .child(
+                                        svg()
+                                            .path("pin.svg")
+                                            .size(px(14.0))
+                                            .text_color(theme.on_surface_variant()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("shelf-clear")
+                                    .size(px(28.0))
+                                    .rounded(px(8.0))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover_style(move |h| h.bg(hover))
+                                    .on_click(cx.listener(|module, _, _, cx| module.clear(cx)))
+                                    .child(
+                                        svg()
+                                            .path("trash.svg")
+                                            .size(px(14.0))
+                                            .text_color(theme.on_surface_variant()),
+                                    ),
+                            )
+                        })
+                        .child(
+                            div()
+                                .id("shelf-close")
+                                .size(px(28.0))
+                                .rounded(px(8.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover_style(move |h| h.bg(hover))
+                                .on_click(cx.listener(|module, _, _, cx| module.close(cx)))
+                                .child(
+                                    svg()
+                                        .path("close.svg")
+                                        .size(px(14.0))
+                                        .text_color(theme.on_surface_variant()),
+                                ),
+                        ),
                 ),
         )
-        .child(if module.items.is_empty() {
+        .child(style::hairline(&theme))
+        .child(
             div()
                 .flex_1()
                 .min_h_0()
                 .w_full()
+                .px(px(12.0))
+                .py(px(8.0))
                 .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(6.0))
-                .rounded(px(style::INNER_RADIUS))
-                .border_1()
-                .border_dashed()
-                .border_color(theme.foreground_muted().opacity(0.35))
-                .child(
-                    svg()
-                        .path("plus.svg")
-                        .size(px(20.0))
-                        .text_color(theme.foreground_muted()),
-                )
-                .child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(theme.foreground_muted())
-                        .child(empty),
-                )
-                .into_any_element()
-        } else {
-            gallery.into_any_element()
-        })
+                .child(body),
+        )
+        .child(style::hairline(&theme))
         .child(
             div()
-                .h(px(18.0))
+                .w_full()
+                .h(px(24.0))
+                .px(px(14.0))
                 .flex_shrink_0()
-                .text_size(px(10.0))
+                .flex()
+                .items_center()
+                .text_size(px(11.0))
                 .text_ellipsis()
                 .text_color(if module.error {
                     theme.red()

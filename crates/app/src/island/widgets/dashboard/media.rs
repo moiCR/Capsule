@@ -8,6 +8,7 @@ use services::MediaTrack;
 use std::path::PathBuf;
 use ui::theme::Theme;
 
+#[cfg(test)]
 pub(crate) fn position(track: &MediaTrack, elapsed: std::time::Duration) -> i64 {
     let position = track.position_micros.unwrap_or(0).max(0);
     let elapsed = if track.is_playing {

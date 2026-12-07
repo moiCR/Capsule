@@ -1,7 +1,8 @@
+use super::style;
 use crate::island::module::record::{PendingAction, Presentation, RecordModule};
 use gpui::{
-    Animation, AnimationExt, Context, FontWeight, IntoElement, div, ease_in_out, prelude::*, px,
-    svg,
+    Animation, AnimationExt, ColorExt, Context, FontWeight, IntoElement, div, ease_in_out,
+    prelude::*, px, svg,
 };
 use services::{AppState, RecordStatus};
 use ui::theme::Theme;
@@ -37,7 +38,8 @@ fn controls(
         _ if presentation.status == RecordStatus::Paused => "record.paused",
         _ => "record.record_screen",
     });
-    let btn_hover = theme.surface_container_highest();
+    let btn_bg = style::subtle_surface(&theme);
+    let btn_hover = style::ghost_hover(&theme);
     let paused = presentation.status == RecordStatus::Paused;
     let mut bar = div()
         .w_full()
@@ -54,13 +56,14 @@ fn controls(
                 .min_w_0()
                 .h_full()
                 .px(px(8.0))
-                .rounded_full()
+                .rounded(px(10.0))
                 .flex()
                 .items_center()
                 .justify_center()
                 .gap(px(9.0))
                 .when(interactive && presentation.pending.is_none(), |s| {
                     s.cursor_pointer()
+                        .hover_style(move |h| h.bg(btn_hover))
                         .on_click(cx.listener(|module, _, _, cx| module.primary_action(cx)))
                 })
                 .child(
@@ -94,8 +97,8 @@ fn controls(
             )
             .child(
                 div()
-                    .text_size(px(14.0))
-                    .font_weight(FontWeight::MEDIUM)
+                    .text_size(px(13.5))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .flex_shrink_0()
                     .child(duration(presentation.seconds)),
             )
@@ -116,8 +119,8 @@ fn controls(
                     .id("record-pause")
                     .size(px(28.0))
                     .flex_shrink_0()
-                    .rounded_full()
-                    .bg(theme.surface_container_high())
+                    .rounded(px(8.0))
+                    .bg(btn_bg)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -143,8 +146,8 @@ fn controls(
                     .id("record-stop")
                     .size(px(28.0))
                     .flex_shrink_0()
-                    .rounded_full()
-                    .bg(theme.surface_container_high())
+                    .rounded(px(8.0))
+                    .bg(btn_bg)
                     .flex()
                     .items_center()
                     .justify_center()
@@ -220,10 +223,15 @@ pub fn render(module: &RecordModule, cx: &mut Context<RecordModule>) -> gpui::St
                 div()
                     .w_full()
                     .h(px(32.0))
+                    .px(px(8.0))
+                    .rounded(px(8.0))
+                    .bg(theme.red().opacity(0.12))
                     .flex_shrink_0()
+                    .flex()
+                    .items_center()
                     .overflow_hidden()
                     .text_size(px(11.0))
-                    .line_height(px(16.0))
+                    .text_ellipsis()
                     .text_color(theme.red())
                     .child(error.clone()),
             )
