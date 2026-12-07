@@ -16,8 +16,8 @@ use super::{
 pub(crate) const ORB_SIZE: f32 = 26.0;
 pub(crate) const USAGE_PANEL_WIDTH: f32 = 220.0;
 const USAGE_PANEL_HEIGHT: f32 = 144.0;
-const POWER_PANEL_HEIGHT: f32 = 176.0;
-const BADGE_OVERHANG: f32 = 4.0;
+pub(crate) const POWER_PANEL_HEIGHT: f32 = 176.0;
+pub(crate) const BADGE_OVERHANG: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OrbitId {
@@ -193,18 +193,10 @@ impl Orbit {
         self.state.expanded.open || self.state.power_expanded.open
     }
 
-    pub fn layout_gaps(&self, gap: Pixels) -> (Pixels, Pixels) {
-        self.state.layout_gaps(gap)
-    }
-
     #[allow(dead_code)]
     pub fn layout_gap(&self, gap: Pixels) -> Pixels {
         let (left, right) = self.state.layout_gaps(gap);
         left.max(right)
-    }
-
-    pub fn satellite_gap(gap: Pixels) -> Pixels {
-        State::satellite_gap(gap)
     }
 
     pub fn layout(

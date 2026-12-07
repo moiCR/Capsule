@@ -9,7 +9,6 @@ pub(crate) mod animator;
 pub(crate) mod ipc_handler;
 pub(crate) mod module;
 pub(crate) mod orbit;
-pub(crate) mod satellite;
 pub(crate) mod widgets;
 mod window_state;
 
@@ -33,8 +32,6 @@ pub struct Capsule {
     animator: Animator,
     outgoing_content: Option<OutgoingContent>,
     orbit: gpui::Entity<orbit::Orbit>,
-    satellite: satellite::Satellite,
-    satellite_animation_task: Option<Task<()>>,
     animation_frame_pending: bool,
     _subscriptions: Vec<Subscription>,
     _ipc_task: Task<()>,
@@ -83,11 +80,7 @@ impl Render for Capsule {
             .w(size.width)
             .h(size.height)
             .flex_shrink_0()
-            .when(
-                self.module_manager.current_id() != module::CapsuleModuleId::Dashboard
-                    || content_progress < 1.0,
-                |s| s.overflow_hidden(),
-            )
+            .overflow_hidden()
             .when(!concave, |s| {
                 s.rounded(gpui::px(self.window_state.radius))
                     .bg(widgets::style::background(&theme))

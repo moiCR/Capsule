@@ -268,11 +268,6 @@ impl State {
             || self.power_expanded.animator.animating()
     }
 
-    pub fn satellite_gap(gap: Pixels) -> Pixels {
-        let gap = gap.max(px(12.0));
-        gap * 2.0 + px(ORB_SIZE)
-    }
-
     pub fn layout_gaps(&self, gap: Pixels) -> (Pixels, Pixels) {
         let base_gap = gap.max(px(12.0));
 
@@ -396,11 +391,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::island::{
-        CapsuleLocation,
-        satellite::layout::{SatelliteLayout, Side},
-        window_state::visible_bounds,
-    };
+    use crate::island::{CapsuleLocation, window_state::visible_bounds};
 
     fn active() -> State {
         let mut state = State::new();
@@ -463,30 +454,6 @@ mod tests {
         assert_eq!(state.snapshot.shelf_count, 3);
         assert_eq!(state.snapshot.record_status, RecordStatus::Recording);
         assert!(!state.animating());
-    }
-
-    #[test]
-    fn satellites_leave_space_for_orbits_and_the_shelf_badge() {
-        let state = active();
-        let viewport = gpui::size(px(1500.0), px(900.0));
-        let capsule = visible_bounds(
-            viewport,
-            gpui::size(px(560.0), px(574.0)),
-            px(0.0),
-            &CapsuleLocation::TOP,
-        );
-        let visuals: Vec<_> = state
-            .layout(viewport, capsule, px(8.0), CapsuleLocation::TOP)
-            .collect();
-        let panel_size = gpui::size(px(320.0), px(300.0));
-        let (left_gap, right_gap) = state.layout_gaps(px(8.0));
-        let left = SatelliteLayout::new(viewport, capsule, panel_size, left_gap, Side::Left, 1.0);
-        let right =
-            SatelliteLayout::new(viewport, capsule, panel_size, right_gap, Side::Right, 1.0);
-        assert_eq!(left.side, Side::Left);
-        assert_eq!(right.side, Side::Right);
-        assert!(left.bounds.right() <= visuals[0].bounds.origin.x);
-        assert!(right.bounds.origin.x >= visuals[1].bounds.right());
     }
 
     #[test]

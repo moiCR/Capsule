@@ -6,7 +6,6 @@ pub(crate) mod style;
 pub mod launcher;
 
 pub mod dashboard;
-pub(crate) mod satellite;
 
 pub(crate) mod appearance;
 

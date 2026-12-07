@@ -59,9 +59,9 @@ pub(crate) fn separator(theme: &Theme) -> gpui::Div {
 
 #[derive(Clone)]
 pub(crate) enum DashboardAction {
-    Satellite(crate::island::satellite::SatelliteId),
+    OpenSubView(crate::island::module::dashboard::DashboardSubView),
     Close,
-    CloseSatellite(crate::island::satellite::SatelliteId),
+    CloseSubView,
     Wifi,
     Bluetooth,
     Dnd,

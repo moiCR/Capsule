@@ -12,10 +12,8 @@ pub(super) struct WindowState {
     requested_size: Option<Size<Pixels>>,
     exclusive_zone: Option<Pixels>,
     current_module: Option<CapsuleModuleId>,
-    satellite_open: bool,
     orb_expanded: bool,
     notification_popup: bool,
-    pub satellite_bounds: Vec<(super::satellite::SatelliteId, Bounds<Pixels>)>,
 }
 
 impl WindowState {
@@ -29,10 +27,8 @@ impl WindowState {
             requested_size: None,
             exclusive_zone: None,
             current_module: None,
-            satellite_open: false,
             orb_expanded: false,
             notification_popup: false,
-            satellite_bounds: Vec::new(),
         }
     }
 }
@@ -122,8 +118,11 @@ impl Capsule {
             config.ui.capsule_style,
             config.ui.margin_top,
         ));
-        let gap = super::orbit::Orbit::satellite_gap(px(config.ui.gap))
-            + px(super::orbit::USAGE_PANEL_WIDTH - super::orbit::ORB_SIZE);
+        let base_gap = px(config.ui.gap.max(12.0));
+        let orbit_side = base_gap * 3.0
+            + px(super::orbit::USAGE_PANEL_WIDTH
+                + super::orbit::ORB_SIZE
+                + super::orbit::BADGE_OVERHANG);
         let content_max = super::module::CapsuleModuleManager::static_maximum_size(cx);
         let mut maximum = content_max;
         maximum.width *= 1.1;
@@ -132,19 +131,9 @@ impl Capsule {
         }
         maximum.height *= 1.1;
         maximum.height += margin;
-        let satellite = super::satellite::Satellite::maximum_size();
-        maximum.width += (satellite.width + gap) * 2.0;
-        maximum.height = maximum.height.max(
-            satellite.height
-                + margin
-                + super::widgets::default::module_size(config.ui.idle_height).height
-                + gap,
-        );
+        maximum.width += orbit_side * 2.0;
         if let Some(available) = available {
             maximum.width = maximum.width.min(available.width);
-            if maximum.width < content_max.width + (satellite.width + gap) * 2.0 {
-                maximum.height += satellite.height + gap;
-            }
             maximum.height = maximum.height.min(available.height);
         }
         maximum
@@ -157,18 +146,15 @@ impl Capsule {
 
     pub(super) fn apply_window_geometry(&mut self, window: &mut Window, cx: &mut gpui::App) {
         let current = self.module_manager.current_id();
-        let satellite_open = self.satellite.open();
         let orb_expanded = self.orbit.read(cx).expanded();
         let notif = self.module_manager.notification.read(cx);
         let passive_notification =
             current == CapsuleModuleId::Notification && !notif.history && notif.reply.is_none();
         if self.window_state.current_module != Some(current)
-            || self.window_state.satellite_open != satellite_open
             || self.window_state.orb_expanded != orb_expanded
             || self.window_state.notification_popup != passive_notification
         {
             self.window_state.current_module = Some(current);
-            self.window_state.satellite_open = satellite_open;
             self.window_state.orb_expanded = orb_expanded;
             self.window_state.notification_popup = passive_notification;
             let keyboard = match current {
@@ -198,8 +184,6 @@ impl Capsule {
             } else {
                 let target_focus = if orb_expanded {
                     Some(self.orbit.read(cx).focus_handle.clone())
-                } else if satellite_open {
-                    Some(self.module_manager.dashboard_focus_handle(cx))
                 } else {
                     match current {
                         CapsuleModuleId::Launcher => {
@@ -292,34 +276,6 @@ impl Capsule {
                 .map(|visual| visual.bounds),
         );
 
-        let (left_gap, right_gap) = self.orbit.read(cx).layout_gaps(px(config.ui.gap));
-        let mut visual = if current == CapsuleModuleId::Dashboard {
-            self.satellite.layout_with_gaps(
-                window.viewport_size(),
-                region,
-                left_gap,
-                right_gap,
-                &self.window_state.satellite_bounds,
-            )
-        } else {
-            Vec::new()
-        };
-
-        self.window_state
-            .satellite_bounds
-            .retain(|(id, _)| self.satellite.contains(id));
-        for visual in &mut visual {
-            regions.push(
-                self.window_state
-                    .satellite_bounds
-                    .iter()
-                    .find(|(id, _)| *id == visual.id)
-                    .map(|(_, bounds)| *bounds)
-                    .unwrap_or(visual.layout.bounds),
-            );
-            visual.layout.bounds.origin -= region.origin;
-        }
-
         self.module_manager.notification.update(cx, |module, _| {
             module.set_active(current == CapsuleModuleId::Notification);
         });
@@ -343,8 +299,7 @@ impl Capsule {
             module.set_active(current == CapsuleModuleId::Themes);
         });
         self.module_manager.dashboard.update(cx, |dashboard, cx| {
-            dashboard.set_active(current == CapsuleModuleId::Dashboard, region.size, cx);
-            dashboard.set_satellites(visual, cx);
+            dashboard.set_active(current == CapsuleModuleId::Dashboard, cx);
         });
         if self.window_state.region.as_ref() != Some(&regions) {
             window.set_input_region(Some(&regions));

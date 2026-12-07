@@ -6,13 +6,13 @@ impl DashboardModule {
     pub fn dispatch(&mut self, action: DashboardAction, cx: &mut Context<Self>) {
         let state = cx.global::<AppState>().clone();
         match action {
-            DashboardAction::Satellite(id) => {
+            DashboardAction::OpenSubView(view) => {
                 self.navigation.reset(cx);
-                cx.emit(CapsuleModuleEvent::ToggleSatellite(id));
+                self.open_subview(view, cx);
             }
             DashboardAction::Close => cx.emit(CapsuleModuleEvent::Close),
-            DashboardAction::CloseSatellite(id) => {
-                cx.emit(CapsuleModuleEvent::CloseSatelliteId(id))
+            DashboardAction::CloseSubView => {
+                self.close_subview(cx);
             }
             DashboardAction::Wifi => state.network.toggle_wifi(),
             DashboardAction::Bluetooth => state.network.toggle_bluetooth(),

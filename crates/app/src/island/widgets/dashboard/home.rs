@@ -2,7 +2,7 @@ use super::{
     BOTTOM_PADDING, CONTENT, CONTROLS, DashboardAction as Action, FOOTER, GAP, LEFT, NOTIFICATIONS,
     PADDING, RIGHT, SLIDER, card,
 };
-use crate::island::satellite::SatelliteId as View;
+use crate::island::module::dashboard::DashboardSubView as View;
 use crate::island::{module::dashboard::DashboardModule, widgets::style};
 use gpui::{AnyElement, ColorExt, Context, IntoElement, div, img, prelude::*, px, svg};
 use std::path::PathBuf;
@@ -36,7 +36,7 @@ fn connectivity(
     let hover = theme.surface_container_highest();
     let open = detail
         .clone()
-        .map(Action::Satellite)
+        .map(Action::OpenSubView)
         .unwrap_or_else(|| toggle.clone());
     div()
         .id(id)
@@ -248,7 +248,7 @@ fn slider(
                             .cursor_pointer()
                             .hover_style(move |s| s.bg(hover))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.dispatch(Action::Satellite(View::Audio), cx)
+                                this.dispatch(Action::OpenSubView(View::Audio), cx)
                             }))
                             .child(
                                 svg()
@@ -430,7 +430,7 @@ pub fn render(
                         .hover_style(move |s| s.bg(hover))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.dispatch(
-                                Action::Satellite(View::Tray {
+                                Action::OpenSubView(View::Tray {
                                     bus: bus.clone(),
                                     path: path.clone(),
                                 }),

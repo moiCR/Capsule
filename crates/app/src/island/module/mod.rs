@@ -279,10 +279,7 @@ pub enum CapsuleModuleEvent {
         return_to: CapsuleModuleId,
         epoch: u64,
     },
-    ToggleSatellite(super::satellite::SatelliteId),
     Close,
-    CloseSatelliteId(super::satellite::SatelliteId),
-    SatelliteBounds(super::satellite::SatelliteId, gpui::Bounds<Pixels>),
     Open(CapsuleModuleId),
     SizeChanged(CapsuleModuleId),
 }
@@ -300,7 +297,6 @@ impl Capsule {
         let mut subscriptions = module_manager.subscribe(cx);
         let orbit = cx.new(super::orbit::Orbit::new);
         subscriptions.push(cx.subscribe(&orbit, |capsule, _, _, cx| capsule.orbit_changed(cx)));
-        let satellite = super::satellite::Satellite::new();
         subscriptions.push(cx.observe_global::<ui::theme::Theme>(|_, cx| cx.notify()));
         let size = module_manager.current_size(cx);
 
@@ -341,10 +337,6 @@ impl Capsule {
                 Duration::from_millis(ui_config.animation_duration_ms as u64),
             );
         });
-        let mut satellite = satellite;
-        satellite.set_animation(ui_config.capsule_animation);
-        satellite.set_stagger(ui_config.stagger_animation);
-        satellite.set_reduced_motion(ui_config.reduced_motion);
 
         let mut capsule = Self {
             location: match ui_config.capsule_location {
@@ -365,8 +357,6 @@ impl Capsule {
             outgoing_content: None,
             orbit,
             animation_frame_pending: false,
-            satellite,
-            satellite_animation_task: None,
             _subscriptions: subscriptions,
             _ipc_task: ipc_task,
             _config_task: config_task,
@@ -383,9 +373,6 @@ impl Capsule {
         self.animator.set_spring_bounciness(ui.spring_bounciness);
         self.animator.set_squash_stretch(ui.squash_stretch);
         self.animator.set_reduced_motion(ui.reduced_motion);
-        self.satellite.set_animation(ui.capsule_animation);
-        self.satellite.set_stagger(ui.stagger_animation);
-        self.satellite.set_reduced_motion(ui.reduced_motion);
         self.orbit.update(cx, |orbit, _| {
             orbit.set_motion_options(ui.stagger_animation, ui.squash_stretch, ui.reduced_motion);
             orbit.configure(ui.orbits, ui.capsule_animation, duration);
@@ -474,40 +461,6 @@ impl Capsule {
                 }
                 return;
             }
-            CapsuleModuleEvent::SatelliteBounds(id, bounds) => {
-                if self.satellite.contains(id) {
-                    let previous = self
-                        .window_state
-                        .satellite_bounds
-                        .iter_mut()
-                        .find(|(key, _)| key == id);
-                    let changed = match previous {
-                        Some((_, previous)) if previous == bounds => false,
-                        Some((_, previous)) => {
-                            *previous = *bounds;
-                            true
-                        }
-                        None => {
-                            self.window_state
-                                .satellite_bounds
-                                .push((id.clone(), *bounds));
-                            true
-                        }
-                    };
-                    if changed {
-                        self.sync_window(cx);
-                    }
-                }
-                return;
-            }
-            CapsuleModuleEvent::CloseSatelliteId(id) => {
-                self.close_satellite(id.clone(), cx);
-                return;
-            }
-            CapsuleModuleEvent::ToggleSatellite(id) => {
-                self.toggle_satellite(id.clone(), cx);
-                return;
-            }
             CapsuleModuleEvent::Open(id) => {
                 self.close_expanded_orb(cx);
                 if *id == CapsuleModuleId::ShelfDrop {
@@ -523,7 +476,6 @@ impl Capsule {
                         .shelf_drop
                         .update(cx, |module, _| module.cancel());
                 }
-                self.set_satellite_open(false, cx);
                 if *id == CapsuleModuleId::Launcher && self.module_manager.current_id() != *id {
                     self.module_manager
                         .launcher
@@ -566,7 +518,6 @@ impl Capsule {
                 self.module_manager
                     .shelf_drop
                     .update(cx, |module, _| module.cancel());
-                self.set_satellite_open(false, cx);
                 self.module_manager.open(self.idle_module_id(cx));
             }
             CapsuleModuleEvent::LyricsChanged => return,

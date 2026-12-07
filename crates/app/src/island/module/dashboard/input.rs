@@ -1,4 +1,4 @@
-use super::{DashboardModule, slider_fraction};
+use super::{DashboardModule, DashboardSubView, slider_fraction};
 use crate::island::widgets::dashboard::DashboardAction;
 use gpui::{Context, KeyDownEvent, Window};
 use services::AppState;
@@ -13,38 +13,22 @@ impl DashboardModule {
             "escape" | "f4"
                 if event.keystroke.key.as_str() == "escape" || event.keystroke.modifiers.alt =>
             {
-                if self.satellites.iter().any(|satellite| satellite.open) {
-                    if let Some(panel) = self.satellites.iter().rev().find(|panel| panel.open) {
-                        cx.emit(crate::island::module::CapsuleModuleEvent::CloseSatelliteId(
-                            panel.id.clone(),
-                        ));
-                    }
+                if self.view != DashboardSubView::Home {
+                    self.close_subview(cx);
                 } else {
                     self.dispatch(DashboardAction::Close, cx);
                 }
                 cx.stop_propagation();
             }
-            "left"
-                if self.satellites.iter().any(|panel| {
-                    panel.open && panel.id == crate::island::satellite::SatelliteId::Calendar
-                }) =>
-            {
+            "left" if self.view == DashboardSubView::Calendar => {
                 self.dispatch(DashboardAction::Month(-1), cx);
                 cx.stop_propagation();
             }
-            "right"
-                if self.satellites.iter().any(|panel| {
-                    panel.open && panel.id == crate::island::satellite::SatelliteId::Calendar
-                }) =>
-            {
+            "right" if self.view == DashboardSubView::Calendar => {
                 self.dispatch(DashboardAction::Month(1), cx);
                 cx.stop_propagation();
             }
-            "home"
-                if self.satellites.iter().any(|panel| {
-                    panel.open && panel.id == crate::island::satellite::SatelliteId::Calendar
-                }) =>
-            {
+            "home" if self.view == DashboardSubView::Calendar => {
                 self.dispatch(DashboardAction::Month(0), cx);
                 cx.stop_propagation();
             }

@@ -1,16 +1,14 @@
 use chrono::{Datelike, Local, NaiveDate};
-use gpui::{Context, IntoElement, div, prelude::*, px, svg};
+use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, svg};
 use ui::theme::Theme;
 
 use crate::island::module::dashboard::DashboardModule;
+use crate::island::widgets::dashboard::{DashboardAction, icon_action};
 
-pub const WIDTH: f32 = 300.0;
-pub const HEIGHT: f32 = 300.0;
-
-fn control(
+fn month_control(
     id: &'static str,
     icon: &'static str,
-    direction: Option<i8>,
+    direction: i8,
     theme: &Theme,
     cx: &mut Context<DashboardModule>,
 ) -> impl IntoElement {
@@ -26,16 +24,7 @@ fn control(
         .cursor_pointer()
         .hover_style(move |s| s.bg(hover))
         .on_click(cx.listener(move |this, _, _, cx| {
-            if let Some(direction) = direction {
-                this.dispatch(
-                    crate::island::widgets::dashboard::DashboardAction::Month(direction),
-                    cx,
-                );
-            } else {
-                cx.emit(crate::island::module::CapsuleModuleEvent::CloseSatelliteId(
-                    crate::island::satellite::SatelliteId::Calendar,
-                ));
-            }
+            this.dispatch(DashboardAction::Month(direction), cx);
         }))
         .child(
             svg()
@@ -45,8 +34,7 @@ fn control(
         )
 }
 
-pub fn render(height: gpui::Pixels, cx: &mut Context<DashboardModule>) -> impl IntoElement {
-    let theme = cx.global::<Theme>().clone();
+pub(crate) fn render(theme: &Theme, cx: &mut Context<DashboardModule>) -> AnyElement {
     let state = cx.global::<services::AppState>();
     let (year, month) = state.calendar.get_view_date();
     let month_name = state
@@ -61,7 +49,8 @@ pub fn render(height: gpui::Pixels, cx: &mut Context<DashboardModule>) -> impl I
     let offset = first
         .map(|date| date.weekday().num_days_from_monday() as i32)
         .unwrap_or(0);
-    let mut labels = div().flex().gap(px(4.0)).h(px(20.0));
+
+    let mut labels = div().flex().gap(px(4.0)).h(px(20.0)).flex_shrink_0();
     for label in weekdays.into_iter().take(7) {
         labels = labels.child(
             div()
@@ -72,6 +61,7 @@ pub fn render(height: gpui::Pixels, cx: &mut Context<DashboardModule>) -> impl I
                 .child(label),
         );
     }
+
     let mut grid = div().flex_1().min_h_0().flex().flex_col().gap(px(4.0));
     for week in 0..6 {
         let mut row = div().flex_1().min_h_0().flex().gap(px(4.0));
@@ -103,12 +93,11 @@ pub fn render(height: gpui::Pixels, cx: &mut Context<DashboardModule>) -> impl I
         }
         grid = grid.child(row);
     }
+
     div()
-        .w_full()
-        .h(height.min(px(HEIGHT - 2.0)))
+        .size_full()
         .flex()
         .flex_col()
-        .p(px(16.0))
         .gap(px(12.0))
         .font_family(theme.font_family())
         .text_size(px(13.0))
@@ -123,31 +112,44 @@ pub fn render(height: gpui::Pixels, cx: &mut Context<DashboardModule>) -> impl I
                 .justify_between()
                 .child(
                     div()
-                        .id("satellite-calendar-today")
                         .flex_1()
                         .min_w_0()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
-                        .cursor_pointer()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.dispatch(
-                                crate::island::widgets::dashboard::DashboardAction::Month(0),
-                                cx,
-                            )
-                        }))
-                        .child(
-                            svg()
-                                .path("calendar-days.svg")
-                                .size(px(16.0))
-                                .text_color(theme.primary()),
-                        )
+                        .gap(px(6.0))
+                        .child(icon_action(
+                            "dashboard-calendar-back",
+                            "chevron-left.svg",
+                            DashboardAction::CloseSubView,
+                            true,
+                            theme,
+                            cx,
+                        ))
                         .child(
                             div()
-                                .text_size(px(13.0))
-                                .font_weight(gpui::FontWeight::MEDIUM)
-                                .text_ellipsis()
-                                .child(format!("{month_name} {year}")),
+                                .id("dashboard-calendar-today")
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .cursor_pointer()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.dispatch(DashboardAction::Month(0), cx);
+                                }))
+                                .child(
+                                    svg()
+                                        .path("calendar-days.svg")
+                                        .size(px(16.0))
+                                        .text_color(theme.primary()),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(13.0))
+                                        .font_weight(gpui::FontWeight::MEDIUM)
+                                        .text_ellipsis()
+                                        .child(format!("{month_name} {year}")),
+                                ),
                         ),
                 )
                 .child(
@@ -155,29 +157,23 @@ pub fn render(height: gpui::Pixels, cx: &mut Context<DashboardModule>) -> impl I
                         .flex()
                         .items_center()
                         .gap(px(4.0))
-                        .child(control(
-                            "satellite-calendar-prev",
+                        .child(month_control(
+                            "dashboard-calendar-prev",
                             "chevron-left.svg",
-                            Some(-1),
-                            &theme,
+                            -1,
+                            theme,
                             cx,
                         ))
-                        .child(control(
-                            "satellite-calendar-next",
+                        .child(month_control(
+                            "dashboard-calendar-next",
                             "chevron-right.svg",
-                            Some(1),
-                            &theme,
-                            cx,
-                        ))
-                        .child(control(
-                            "satellite-calendar-close",
-                            "close.svg",
-                            None,
-                            &theme,
+                            1,
+                            theme,
                             cx,
                         )),
                 ),
         )
         .child(labels)
         .child(grid)
+        .into_any_element()
 }

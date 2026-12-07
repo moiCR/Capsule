@@ -1,6 +1,5 @@
 use super::{DashboardAction as Action, HEADER};
-use crate::island::module::dashboard::DashboardModule;
-use crate::island::satellite::SatelliteId;
+use crate::island::module::dashboard::{DashboardModule, DashboardSubView};
 use crate::island::widgets::style;
 use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, svg};
 use ui::theme::Theme;
@@ -19,20 +18,19 @@ pub fn render(
         .h(px(HEADER))
         .flex_shrink_0()
         .gap(px(8.0));
-    let leading =
-        div()
-            .id("dashboard-calendar")
-            .min_w_0()
-            .text_size(px(12.0))
-            .text_color(theme.foreground_muted())
-            .whitespace_nowrap()
-            .text_ellipsis()
-            .cursor_pointer()
-            .hover_style(|s| s.text_color(theme.foreground()))
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.dispatch(Action::Satellite(SatelliteId::Calendar), cx)
-            }))
-            .child(module.snapshot.date.clone());
+    let leading = div()
+        .id("dashboard-calendar")
+        .min_w_0()
+        .text_size(px(12.0))
+        .text_color(theme.foreground_muted())
+        .whitespace_nowrap()
+        .text_ellipsis()
+        .cursor_pointer()
+        .hover_style(|s| s.text_color(theme.foreground()))
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.dispatch(Action::OpenSubView(DashboardSubView::Calendar), cx)
+        }))
+        .child(module.snapshot.date.clone());
 
     let mut trailing = div().flex().items_center().gap(px(8.0)).flex_shrink_0();
     if let Some(battery) = module.snapshot.battery {

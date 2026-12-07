@@ -6,8 +6,8 @@ use super::{CapsuleModule, CapsuleModuleEvent};
 use crate::island::widgets::dashboard::{self as widgets};
 use chrono::Local;
 use gpui::{
-    AnyWindowHandle, Context, EventEmitter, FocusHandle, Pixels, Render, Size, Subscription, Task,
-    Window, div, prelude::*, px,
+    AnyWindowHandle, BoxShadow, ColorExt, Context, EventEmitter, FocusHandle, MouseButton, Pixels,
+    Render, Size, Subscription, Task, Window, div, point, prelude::*, px,
 };
 use gpui_component::input::InputEvent;
 use navigation::Navigation;
@@ -55,14 +55,44 @@ impl Snapshot {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub(crate) enum DashboardSubView {
+    #[default]
+    Home,
+    Wifi,
+    Bluetooth,
+    Audio,
+    Calendar,
+    Tray {
+        bus: String,
+        path: String,
+    },
+}
+
+impl DashboardSubView {
+    pub(crate) fn title_key(&self) -> &'static str {
+        match self {
+            Self::Home => "dashboard_new.title",
+            Self::Wifi => "quick_settings.wifi_networks",
+            Self::Bluetooth => "quick_settings.bt_devices",
+            Self::Audio => "dashboard_new.audio_output",
+            Self::Calendar => "dashboard_new.calendar",
+            Self::Tray { .. } => "dashboard_new.tray",
+        }
+    }
+}
+
 pub(crate) struct DashboardModule {
     pub navigation: Navigation,
-    pub satellites: Vec<crate::island::satellite::SatelliteVisual>,
+    pub view: DashboardSubView,
+    pub overlay_view: Option<DashboardSubView>,
+    pub overlay_progress: f32,
+    overlay_anim_start: Option<Instant>,
+    overlay_closing: bool,
+    overlay_task: Option<Task<()>>,
     pub wave_phase: f32,
-    pub satellite_heights: Vec<(crate::island::satellite::SatelliteId, Pixels)>,
     pub snapshot_at: Instant,
     active: bool,
-    container_size: Size<Pixels>,
     _media_animation: Option<Task<()>>,
     pub snapshot: Snapshot,
     pub player_bus: Option<String>,
@@ -102,12 +132,15 @@ impl DashboardModule {
             },
         );
         Self {
-            satellites: Vec::new(),
-            satellite_heights: Vec::new(),
+            view: DashboardSubView::Home,
+            overlay_view: None,
+            overlay_progress: 0.0,
+            overlay_anim_start: None,
+            overlay_closing: false,
+            overlay_task: None,
             wave_phase: 0.0,
             snapshot_at: Instant::now(),
             active: false,
-            container_size: widgets::module_size(!snapshot.tray.is_empty()),
             _media_animation: None,
             player_bus: retain_player(None, &snapshot.players),
             snapshot,
@@ -133,7 +166,7 @@ impl DashboardModule {
         self.navigation.set_window_handle(handle);
     }
 
-    pub(crate) fn set_active(&mut self, active: bool, size: Size<Pixels>, cx: &mut Context<Self>) {
+    pub(crate) fn set_active(&mut self, active: bool, cx: &mut Context<Self>) {
         if self.active != active {
             self.active = active;
             if active {
@@ -190,11 +223,8 @@ impl DashboardModule {
                 self.network_scan_lease = None;
                 self._refresh = None;
                 self._media_animation = None;
+                self.overlay_task = None;
             }
-        }
-        if self.container_size != size {
-            self.container_size = size;
-            cx.notify();
         }
     }
 
@@ -252,42 +282,109 @@ impl DashboardModule {
         }
     }
 
-    pub(crate) fn set_satellites(
-        &mut self,
-        visuals: Vec<crate::island::satellite::SatelliteVisual>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.satellites == visuals {
+    pub(crate) fn open_subview(&mut self, view: DashboardSubView, cx: &mut Context<Self>) {
+        if view == DashboardSubView::Home {
+            self.close_subview(cx);
             return;
         }
-        self.satellite_heights
-            .retain(|(id, _)| visuals.iter().any(|visual| &visual.id == id));
-        self.satellites = visuals;
+        if self.view == view && !self.overlay_closing {
+            self.close_subview(cx);
+            return;
+        }
+        self.view = view.clone();
+        self.overlay_view = Some(view);
+        self.overlay_closing = false;
+        let reduced_motion = cx
+            .try_global::<AppState>()
+            .is_some_and(|s| s.config.get().ui.reduced_motion);
+        if reduced_motion {
+            self.overlay_progress = 1.0;
+            self.overlay_anim_start = None;
+            self.overlay_task = None;
+            cx.notify();
+            return;
+        }
+        self.overlay_progress = 0.0;
+        self.overlay_anim_start = Some(Instant::now());
+        self.spawn_overlay_animation(cx);
         cx.notify();
     }
 
-    pub(crate) fn measure_satellite(
-        &mut self,
-        id: &crate::island::satellite::SatelliteId,
-        height: Pixels,
-        cx: &mut Context<Self>,
-    ) {
-        if !self.satellites.iter().any(|visual| &visual.id == id) {
+    pub(crate) fn close_subview(&mut self, cx: &mut Context<Self>) {
+        if self.view == DashboardSubView::Home && self.overlay_view.is_none() {
             return;
         }
-        let height = px(f32::from(height).ceil());
-        match self.satellite_heights.iter_mut().find(|(key, _)| key == id) {
-            Some((_, previous)) if *previous == height => return,
-            Some((_, previous)) => *previous = height,
-            None => self.satellite_heights.push((id.clone(), height)),
+        self.view = DashboardSubView::Home;
+        self.navigation.reset(cx);
+        let reduced_motion = cx
+            .try_global::<AppState>()
+            .is_some_and(|s| s.config.get().ui.reduced_motion);
+        if reduced_motion {
+            self.overlay_view = None;
+            self.overlay_progress = 0.0;
+            self.overlay_anim_start = None;
+            self.overlay_closing = false;
+            self.overlay_task = None;
+            cx.notify();
+            return;
         }
+        self.overlay_closing = true;
+        self.overlay_anim_start = Some(Instant::now());
+        self.spawn_overlay_animation(cx);
         cx.notify();
+    }
+
+    fn advance_overlay(&mut self, now: Instant) -> bool {
+        let Some(start) = self.overlay_anim_start else {
+            return false;
+        };
+        let (progress, done) = step_overlay_progress(start, now, self.overlay_closing);
+        self.overlay_progress = progress;
+        if done {
+            self.overlay_anim_start = None;
+            if self.overlay_closing {
+                self.overlay_view = None;
+                self.overlay_closing = false;
+            }
+            return false;
+        }
+        true
+    }
+
+    fn spawn_overlay_animation(&mut self, cx: &mut Context<Self>) {
+        let frame = cx
+            .try_global::<AppState>()
+            .map(|s| s.compositor.get_frame_duration())
+            .unwrap_or(Duration::from_millis(16))
+            .max(Duration::from_millis(16));
+        self.overlay_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(frame).await;
+                let running = this.update(cx, |module: &mut Self, cx| {
+                    let active = module.advance_overlay(Instant::now());
+                    if !active {
+                        module.overlay_task = None;
+                    }
+                    cx.notify();
+                    active
+                });
+                if !matches!(running, Ok(true)) {
+                    break;
+                }
+            }
+        }));
     }
 
     pub fn focus_handle(&self) -> FocusHandle {
         self.focus.clone()
     }
     pub fn reset(&mut self, cx: &mut Context<Self>) {
+        self.view = DashboardSubView::Home;
+        self.overlay_view = None;
+        self.overlay_progress = 0.0;
+        self.overlay_anim_start = None;
+        self.overlay_closing = false;
+        self.overlay_task = None;
         self.navigation.reset(cx);
         self.refresh_snapshot(cx);
         self.dragging_volume = false;
@@ -339,6 +436,17 @@ pub(crate) fn retain_player(current: Option<&str>, players: &[MediaTrack]) -> Op
         .or_else(|| players.first())
         .map(|p| p.bus_name.clone())
 }
+pub(crate) fn step_overlay_progress(start: Instant, now: Instant, closing: bool) -> (f32, bool) {
+    let duration = Duration::from_millis(180);
+    let raw = (now.duration_since(start).as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
+    let eased = 1.0 - (1.0 - raw).powi(3);
+    let progress = if closing {
+        (1.0 - eased).clamp(0.0, 1.0)
+    } else {
+        eased.clamp(0.0, 1.0)
+    };
+    (progress, raw >= 1.0)
+}
 pub(crate) fn slider_fraction(x: f32, left: f32, width: f32) -> Option<f32> {
     (width > 0.0).then(|| ((x - left) / width).clamp(0.0, 1.0))
 }
@@ -351,8 +459,12 @@ impl CapsuleModule for DashboardModule {
 impl Render for DashboardModule {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Theme>().clone();
-        let dashboard = div()
-            .id("dashboard")
+        let ui = cx.global::<AppState>().config.get().ui.clone();
+        let size = self.size();
+        let mut root = div()
+            .id("dashboard-root")
+            .track_focus(&self.focus)
+            .capture_key_down(cx.listener(Self::key_down))
             .on_mouse_move(cx.listener(|this, event: &gpui::MouseMoveEvent, _, cx| {
                 if this.dragging_volume {
                     this.volume_at(event.position.x.into(), cx);
@@ -362,7 +474,7 @@ impl Render for DashboardModule {
                 }
             }))
             .on_mouse_up(
-                gpui::MouseButton::Left,
+                MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
                     this.dragging_volume = false;
                     this.finish_brightness(cx);
@@ -373,7 +485,7 @@ impl Render for DashboardModule {
                 }),
             )
             .on_mouse_up_out(
-                gpui::MouseButton::Left,
+                MouseButton::Left,
                 cx.listener(|this, event: &gpui::MouseUpEvent, _, cx| {
                     this.dragging_volume = false;
                     this.finish_brightness(cx);
@@ -383,37 +495,71 @@ impl Render for DashboardModule {
                     }
                 }),
             )
+            .relative()
             .flex()
-            .w(self.size().width)
-            .h(self.size().height)
-            .rounded(px(cx.global::<AppState>().config.get().ui.capsule_round))
+            .w(size.width)
+            .h(size.height)
+            .rounded(px(ui.capsule_round))
             .overflow_hidden()
             .bg(crate::island::widgets::style::background(&theme))
             .font_family(theme.font_family())
             .text_size(px(14.0))
             .text_color(theme.foreground())
             .child(widgets::home::render(self, &theme, cx));
-        let mut root = div()
-            .id("dashboard-root")
-            .track_focus(&self.focus)
-            .capture_key_down(cx.listener(Self::key_down))
-            .relative()
-            .w(self.container_size.width)
-            .h(self.container_size.height);
-        for visual in &self.satellites {
-            let radius = cx.global::<AppState>().config.get().ui.satellite_round;
-            root = root.child(div().id(format!("satellite-{:?}", visual.id)).child(
-                widgets::details::render_satellite(self, visual, radius, &theme, cx),
-            ));
-        }
-        root.child(
-            div()
+
+        if let Some(subview) = self.overlay_view.clone() {
+            let progress = self.overlay_progress.clamp(0.0, 1.0);
+            let offset_y = (1.0 - progress) * 18.0;
+            let content = widgets::details::render_subview(self, &subview, &theme, cx);
+            let overlay = div()
+                .id("island-dash-subview-backdrop")
                 .absolute()
                 .inset_0()
-                .rounded(px(cx.global::<AppState>().config.get().ui.capsule_round))
-                .overflow_hidden()
-                .child(dashboard),
-        )
+                .backdrop_blur(px(16.0 * progress))
+                .bg(gpui::black().opacity(0.25 * progress))
+                .p(px(12.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.close_subview(cx);
+                    }),
+                )
+                .child(
+                    div()
+                        .id("island-dash-subview-card")
+                        .w_full()
+                        .h_full()
+                        .relative()
+                        .top(px(offset_y))
+                        .opacity(progress)
+                        .rounded(px(ui.cards_round))
+                        .bg(crate::island::widgets::style::background(&theme).opacity(0.96))
+                        .border_1()
+                        .border_color(theme.outline_variant().opacity(0.35))
+                        .shadow(vec![BoxShadow {
+                            color: gpui::black().opacity(0.40).into(),
+                            offset: point(px(0.0), px(16.0)),
+                            blur_radius: px(36.0),
+                            spread_radius: px(0.0),
+                            inset: false,
+                        }])
+                        .p(px(14.0))
+                        .overflow_hidden()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .on_click(|_, _, cx| {
+                            cx.stop_propagation();
+                        })
+                        .child(content),
+                );
+            root = root.child(overlay);
+        }
+
+        root
     }
 }
 
@@ -441,5 +587,24 @@ mod tests {
         assert_eq!(slider_fraction(100.0, 50.0, 100.0), Some(0.5));
         assert_eq!(slider_fraction(200.0, 50.0, 100.0), Some(1.0));
         assert_eq!(slider_fraction(100.0, 50.0, 0.0), None);
+    }
+    #[test]
+    fn overlay_progress_eases_open_and_close() {
+        let start = Instant::now();
+        let (mid, done) = step_overlay_progress(start, start + Duration::from_millis(90), false);
+        assert!(mid > 0.5 && mid < 1.0);
+        assert!(!done);
+        assert_eq!(
+            step_overlay_progress(start, start + Duration::from_millis(180), false),
+            (1.0, true)
+        );
+        let (mid_close, done_close) =
+            step_overlay_progress(start, start + Duration::from_millis(90), true);
+        assert!(mid_close > 0.0 && mid_close < 0.5);
+        assert!(!done_close);
+        assert_eq!(
+            step_overlay_progress(start, start + Duration::from_millis(180), true),
+            (0.0, true)
+        );
     }
 }
