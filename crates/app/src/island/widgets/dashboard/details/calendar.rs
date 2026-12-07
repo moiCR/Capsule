@@ -110,20 +110,27 @@ pub(crate) fn render(theme: &Theme, cx: &mut Context<DashboardModule>) -> AnyEle
                     .flex()
                     .items_center()
                     .justify_center()
-                    .rounded(px(10.0))
-                    .text_size(px(13.0))
-                    .when(is_today, |s| {
-                        s.bg(theme.primary()).font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .when(!is_today && date.is_some(), |s| {
-                        s.hover_style(move |h| h.bg(hover_day))
-                    })
-                    .text_color(if is_today {
-                        theme.on_primary()
-                    } else {
-                        theme.foreground()
-                    })
-                    .child(date.map(|d| d.day().to_string()).unwrap_or_default()),
+                    .child(
+                        div()
+                            .size(px(36.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .text_size(px(13.0))
+                            .when(is_today, |s| {
+                                s.bg(theme.primary()).font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .when(!is_today && date.is_some(), |s| {
+                                s.hover_style(move |h| h.bg(hover_day))
+                            })
+                            .text_color(if is_today {
+                                theme.on_primary()
+                            } else {
+                                theme.foreground()
+                            })
+                            .child(date.map(|d| d.day().to_string()).unwrap_or_default()),
+                    ),
             );
         }
         grid = grid.child(row);

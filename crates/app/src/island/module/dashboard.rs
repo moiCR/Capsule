@@ -446,8 +446,13 @@ impl CapsuleModule for DashboardModule {
 impl Render for DashboardModule {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Theme>().clone();
-        let ui = cx.global::<AppState>().config.get().ui.clone();
         let size = self.size();
+        let progress = if self.overlay_view.is_some() {
+            self.overlay_progress.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+
         let mut root = div()
             .id("dashboard-root")
             .track_focus(&self.focus)
@@ -486,17 +491,27 @@ impl Render for DashboardModule {
             .flex()
             .w(size.width)
             .h(size.height)
-            .rounded(px(ui.capsule_round))
-            .overflow_hidden()
-            .bg(crate::island::widgets::style::background(&theme))
             .font_family(theme.font_family())
             .text_size(px(14.0))
-            .text_color(theme.foreground())
-            .child(widgets::home::render(self, &theme, cx));
+            .text_color(theme.foreground());
+
+        if progress < 1.0 {
+            root = root.child(
+                div()
+                    .id("island-dash-home-wrap")
+                    .absolute()
+                    .inset_0()
+                    .top(px(-progress * 8.0))
+                    .opacity(1.0 - progress)
+                    .when(progress > 0.0, |s| {
+                        s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                    })
+                    .child(widgets::home::render(self, &theme, cx)),
+            );
+        }
 
         if let Some(subview) = self.overlay_view.clone() {
-            let progress = self.overlay_progress.clamp(0.0, 1.0);
-            let offset_y = (1.0 - progress) * 12.0;
+            let offset_y = (1.0 - progress) * 10.0;
             let content = widgets::details::render_subview(self, &subview, &theme, cx);
             let overlay = div()
                 .id("island-dash-subview")
@@ -504,8 +519,6 @@ impl Render for DashboardModule {
                 .inset_0()
                 .top(px(offset_y))
                 .opacity(progress)
-                .bg(crate::island::widgets::style::background(&theme))
-                .overflow_hidden()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })
