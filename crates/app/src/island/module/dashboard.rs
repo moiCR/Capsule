@@ -6,8 +6,8 @@ use super::{CapsuleModule, CapsuleModuleEvent};
 use crate::island::widgets::dashboard::{self as widgets};
 use chrono::Local;
 use gpui::{
-    AnyWindowHandle, BoxShadow, ColorExt, Context, EventEmitter, FocusHandle, MouseButton, Pixels,
-    Render, Size, Subscription, Task, Window, div, point, prelude::*, px,
+    AnyWindowHandle, Context, EventEmitter, FocusHandle, MouseButton, Pixels, Render, Size,
+    Subscription, Task, Window, div, prelude::*, px,
 };
 use gpui_component::input::InputEvent;
 use navigation::Navigation;
@@ -67,19 +67,6 @@ pub(crate) enum DashboardSubView {
         bus: String,
         path: String,
     },
-}
-
-impl DashboardSubView {
-    pub(crate) fn title_key(&self) -> &'static str {
-        match self {
-            Self::Home => "dashboard_new.title",
-            Self::Wifi => "quick_settings.wifi_networks",
-            Self::Bluetooth => "quick_settings.bt_devices",
-            Self::Audio => "dashboard_new.audio_output",
-            Self::Calendar => "dashboard_new.calendar",
-            Self::Tray { .. } => "dashboard_new.tray",
-        }
-    }
 }
 
 pub(crate) struct DashboardModule {
@@ -509,53 +496,23 @@ impl Render for DashboardModule {
 
         if let Some(subview) = self.overlay_view.clone() {
             let progress = self.overlay_progress.clamp(0.0, 1.0);
-            let offset_y = (1.0 - progress) * 18.0;
+            let offset_y = (1.0 - progress) * 12.0;
             let content = widgets::details::render_subview(self, &subview, &theme, cx);
             let overlay = div()
-                .id("island-dash-subview-backdrop")
+                .id("island-dash-subview")
                 .absolute()
                 .inset_0()
-                .backdrop_blur(px(16.0 * progress))
-                .bg(gpui::black().opacity(0.25 * progress))
-                .p(px(12.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, _, cx| {
-                        this.close_subview(cx);
-                    }),
-                )
-                .child(
-                    div()
-                        .id("island-dash-subview-card")
-                        .w_full()
-                        .h_full()
-                        .relative()
-                        .top(px(offset_y))
-                        .opacity(progress)
-                        .rounded(px(ui.cards_round))
-                        .bg(crate::island::widgets::style::background(&theme).opacity(0.96))
-                        .border_1()
-                        .border_color(theme.outline_variant().opacity(0.35))
-                        .shadow(vec![BoxShadow {
-                            color: gpui::black().opacity(0.40).into(),
-                            offset: point(px(0.0), px(16.0)),
-                            blur_radius: px(36.0),
-                            spread_radius: px(0.0),
-                            inset: false,
-                        }])
-                        .p(px(14.0))
-                        .overflow_hidden()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                            cx.stop_propagation();
-                        })
-                        .on_click(|_, _, cx| {
-                            cx.stop_propagation();
-                        })
-                        .child(content),
-                );
+                .top(px(offset_y))
+                .opacity(progress)
+                .bg(crate::island::widgets::style::background(&theme))
+                .overflow_hidden()
+                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                    cx.stop_propagation();
+                })
+                .on_click(|_, _, cx| {
+                    cx.stop_propagation();
+                })
+                .child(content);
             root = root.child(overlay);
         }
 

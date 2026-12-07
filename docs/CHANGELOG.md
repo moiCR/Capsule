@@ -7,7 +7,7 @@ All notable changes to Capsule are documented in this file.
 ### Features
 * **Minimalist Integrated Island Launcher**: Redesigned the Island launcher to open as a compact flush search input that dynamically expands into a minimalist vertical application list while typing, decoupled from the Bar grid launcher.
 * **Idle Synced Lyrics Module**: Added a dedicated `Lyrics` idle Island module displaying the active synced lyric line in the pill during music playback (zero timer CPU when paused/stopped, opening the expanded view on click) along with a `show_lyrics` toggle in Island Settings.
-* **Multiview Island Dashboard Overlays**: Removed floating Island satellites (and the legacy satellite corner-radius slider) and replaced them with animated in-dashboard multiview overlays for Wi-Fi, Bluetooth, Audio, Calendar, and Tray menus, matching the Bar Shared Panel experience.
+* **Multiview Island Dashboard Overlays**: Removed floating Island satellites (and the legacy satellite corner-radius slider) and replaced them with flush, integrated in-dashboard multiviews featuring a unified 48px header with inline controls and minimalist list rows for Wi-Fi, Bluetooth, Audio, Calendar, and Tray menus.
 
 ### Improvements
 * **Shared Service Infrastructure**: Added a unified `services::infra` layer providing a shared `reqwest::Client`, a bounded LRU cache with header-only image validation, on-demand XDG icon resolution replacing full-directory icon tree scans, and serialized D-Bus connection setup.
