@@ -27,13 +27,7 @@ pub fn render(
     theme: &Theme,
     cx: &mut Context<DashboardModule>,
 ) -> AnyElement {
-    let radius = cx
-        .global::<services::AppState>()
-        .config
-        .get()
-        .ui
-        .cards_round
-        .min(22.0);
+    let radius = 14.0;
     let card = div()
         .id("dashboard-media")
         .relative()
@@ -43,20 +37,18 @@ pub fn render(
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .p(px(8.0))
-        .gap(px(12.0))
+        .p(px(10.0))
+        .gap(px(10.0))
         .justify_center()
         .rounded(px(radius))
-        .bg(theme.surface_container_high())
-        .border_1()
-        .border_color(theme.outline_variant().opacity(0.35));
+        .bg(crate::island::widgets::style::subtle_surface(theme));
     let Some(track) = module.player() else {
         return card
             .justify_center()
             .child(super::empty(module.text("dashboard.no_media", cx), theme))
             .into_any_element();
     };
-    let position = position(track, module.snapshot_at.elapsed());
+    let position = track.current_position().as_micros().min(i64::MAX as u128) as i64;
     let length = track.length_micros.unwrap_or(0).max(0);
     let fraction = if length > 0 {
         (position as f32 / length as f32).clamp(0.0, 1.0)
@@ -152,20 +144,20 @@ pub fn render(
             .w_full()
             .min_h(px(52.0))
             .flex_shrink_0()
-            .px(px(12.0))
+            .px(px(6.0))
             .flex()
             .items_center()
-            .gap(px(12.0))
+            .gap(px(10.0))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(2.0))
                     .child(
                         div()
-                            .text_size(px(17.0))
+                            .text_size(px(15.0))
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .whitespace_nowrap()
                             .text_ellipsis()
@@ -173,7 +165,7 @@ pub fn render(
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(12.0))
                             .text_color(theme.foreground_muted())
                             .whitespace_nowrap()
                             .text_ellipsis()
@@ -183,7 +175,7 @@ pub fn render(
             .child(
                 div()
                     .id("dashboard-play")
-                    .size(px(36.0))
+                    .size(px(34.0))
                     .flex_shrink_0()
                     .rounded_full()
                     .bg(theme.primary())
@@ -200,7 +192,7 @@ pub fn render(
                             } else {
                                 "play.svg"
                             })
-                            .size(px(22.0))
+                            .size(px(18.0))
                             .text_color(theme.on_primary()),
                     ),
             ),

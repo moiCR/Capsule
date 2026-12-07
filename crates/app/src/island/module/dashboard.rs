@@ -218,7 +218,8 @@ impl DashboardModule {
     fn refresh_snapshot(&mut self, cx: &mut Context<Self>) {
         let next = Snapshot::read(cx);
         if next != self.snapshot {
-            let size_changed = next.tray.is_empty() != self.snapshot.tray.is_empty();
+            let size_changed = next.tray.is_empty() != self.snapshot.tray.is_empty()
+                || next.notifications.is_empty() != self.snapshot.notifications.is_empty();
             self.player_bus = retain_player(self.player_bus.as_deref(), &next.players);
             if self
                 .navigation
@@ -440,7 +441,10 @@ pub(crate) fn slider_fraction(x: f32, left: f32, width: f32) -> Option<f32> {
 impl EventEmitter<CapsuleModuleEvent> for DashboardModule {}
 impl CapsuleModule for DashboardModule {
     fn size(&self) -> Size<Pixels> {
-        widgets::module_size(!self.snapshot.tray.is_empty())
+        widgets::module_size(
+            !self.snapshot.tray.is_empty(),
+            !self.snapshot.notifications.is_empty(),
+        )
     }
 }
 impl Render for DashboardModule {

@@ -149,7 +149,7 @@ impl CapsuleModuleManager {
             gpui::px(super::widgets::record::WIDTH),
             gpui::px(super::widgets::record::MAX_HEIGHT),
         );
-        let dashboard = super::widgets::dashboard::module_size(true);
+        let dashboard = super::widgets::dashboard::module_size(true, true);
         let notification = gpui::size(
             gpui::px(super::widgets::notification::WIDTH),
             gpui::px(super::widgets::notification::HISTORY_HEIGHT),

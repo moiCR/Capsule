@@ -70,6 +70,7 @@ impl DashboardModule {
             }
         }
     }
+    #[allow(dead_code)]
     pub fn start_brightness(&mut self, x: f32, cx: &mut Context<Self>) {
         if self.pending {
             return;

@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use gpui::{Bounds, Hsla, PathBuilder, Pixels, Size, div, point, prelude::*, px};
+use gpui::{Bounds, ColorExt, Hsla, PathBuilder, Pixels, Size, div, point, prelude::*, px};
 #[allow(unused_imports)]
 pub use ui::theme::{SHAPE_FULL, SHAPE_LG, SHAPE_MD, SHAPE_SM, SHAPE_XL, SHAPE_XS, Theme};
 
@@ -241,6 +241,45 @@ pub(crate) fn primary(theme: &Theme) -> Hsla {
 
 pub(crate) fn on_primary(theme: &Theme) -> Hsla {
     theme.on_primary()
+}
+
+pub(crate) fn hairline(theme: &Theme) -> gpui::Div {
+    div()
+        .w_full()
+        .h(px(1.0))
+        .flex_shrink_0()
+        .bg(theme.outline_variant().opacity(0.22))
+}
+
+pub(crate) fn vertical_hairline(theme: &Theme, height: f32) -> gpui::Div {
+    div()
+        .w(px(1.0))
+        .h(px(height))
+        .flex_shrink_0()
+        .bg(theme.outline_variant().opacity(0.18))
+}
+
+pub(crate) fn subtle_surface(theme: &Theme) -> Hsla {
+    theme.surface_container_high().opacity(0.55)
+}
+
+pub(crate) fn row_hover(theme: &Theme) -> Hsla {
+    theme.surface_container_high().opacity(0.60)
+}
+
+pub(crate) fn ghost_hover(theme: &Theme) -> Hsla {
+    theme.surface_container_high().opacity(0.75)
+}
+
+pub(crate) fn error_pill(text: String, theme: &Theme) -> gpui::Div {
+    div()
+        .px(px(12.0))
+        .py(px(8.0))
+        .rounded(px(10.0))
+        .bg(theme.red().opacity(0.12))
+        .text_size(px(12.0))
+        .text_color(theme.red())
+        .child(text)
 }
 
 pub(crate) fn primary_container(theme: &Theme) -> Hsla {

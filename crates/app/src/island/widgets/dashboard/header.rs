@@ -1,7 +1,7 @@
 use super::{DashboardAction as Action, HEADER};
 use crate::island::module::dashboard::{DashboardModule, DashboardSubView};
 use crate::island::widgets::style;
-use gpui::{AnyElement, Context, IntoElement, div, prelude::*, px, svg};
+use gpui::{AnyElement, Context, FontWeight, IntoElement, div, prelude::*, px, svg};
 use ui::theme::Theme;
 
 pub fn render(
@@ -9,28 +9,38 @@ pub fn render(
     theme: &Theme,
     cx: &mut Context<DashboardModule>,
 ) -> AnyElement {
-    let mut header = div()
-        .id("dashboard-header")
-        .flex()
-        .items_center()
-        .justify_between()
-        .w_full()
-        .h(px(HEADER))
-        .flex_shrink_0()
-        .gap(px(8.0));
+    let hover = style::ghost_hover(theme);
     let leading = div()
         .id("dashboard-calendar")
         .min_w_0()
-        .text_size(px(12.0))
-        .text_color(theme.foreground_muted())
-        .whitespace_nowrap()
-        .text_ellipsis()
+        .h(px(30.0))
+        .px(px(8.0))
+        .rounded(px(8.0))
+        .flex()
+        .items_center()
+        .gap(px(8.0))
         .cursor_pointer()
-        .hover_style(|s| s.text_color(theme.foreground()))
+        .hover_style(move |s| s.bg(hover))
         .on_click(cx.listener(|this, _, _, cx| {
             this.dispatch(Action::OpenSubView(DashboardSubView::Calendar), cx)
         }))
-        .child(module.snapshot.date.clone());
+        .child(
+            svg()
+                .path("calendar-days.svg")
+                .size(px(14.0))
+                .flex_shrink_0()
+                .text_color(theme.primary()),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .text_size(px(13.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(theme.foreground())
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .child(module.snapshot.date.clone()),
+        );
 
     let mut trailing = div().flex().items_center().gap(px(8.0)).flex_shrink_0();
     if let Some(battery) = module.snapshot.battery {
@@ -39,7 +49,9 @@ pub fn render(
                 .flex()
                 .items_center()
                 .gap(px(4.0))
+                .px(px(6.0))
                 .text_size(px(12.0))
+                .text_color(theme.foreground_muted())
                 .child(
                     svg()
                         .path(if battery.is_charging {
@@ -49,34 +61,45 @@ pub fn render(
                         } else {
                             "battery-full.svg"
                         })
-                        .size(px(16.0))
+                        .size(px(15.0))
                         .text_color(theme.foreground_muted()),
                 )
                 .child(format!("{}%", battery.percentage)),
         );
     }
 
+    let settings_hover = style::ghost_hover(theme);
     trailing = trailing.child(
         div()
             .id("dashboard-settings")
-            .size(px(28.0))
+            .size(px(30.0))
             .flex_shrink_0()
-            .rounded_full()
-            .bg(style::surface(theme))
+            .rounded(px(8.0))
             .flex()
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .hover_style(|s| s.bg(style::hover(theme)))
+            .hover_style(move |s| s.bg(settings_hover))
             .on_click(cx.listener(|this, _, _, cx| this.dispatch(Action::Settings, cx)))
             .child(
                 svg()
                     .path("settings.svg")
-                    .size(px(16.0))
-                    .text_color(theme.foreground()),
+                    .size(px(15.0))
+                    .text_color(theme.on_surface_variant()),
             ),
     );
 
-    header = header.child(leading).child(trailing);
-    header.into_any_element()
+    div()
+        .id("dashboard-header")
+        .w_full()
+        .h(px(HEADER))
+        .px(px(14.0))
+        .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_between()
+        .gap(px(8.0))
+        .child(leading)
+        .child(trailing)
+        .into_any_element()
 }
