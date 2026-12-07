@@ -1,4 +1,4 @@
-use super::{DashboardModule, Snapshot};
+use super::DashboardModule;
 use crate::island::{module::CapsuleModuleEvent, widgets::dashboard::DashboardAction};
 use gpui::Context;
 use services::{AppState, NotificationStore};
@@ -90,7 +90,7 @@ impl DashboardModule {
             DashboardAction::TrayMenu(bus, path, id) => state.sni_host.trigger_menu(bus, path, id),
             action => self.run_action(action, state, cx),
         }
-        self.snapshot = Snapshot::read(cx);
+        self.refresh_snapshot(cx);
         cx.notify();
     }
 
@@ -178,7 +178,7 @@ impl DashboardModule {
                             Some(module.text("dashboard_new.action_error", cx))
                     }
                 }
-                module.snapshot = Snapshot::read(cx);
+                module.refresh_snapshot(cx);
                 cx.notify();
             });
         }));

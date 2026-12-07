@@ -215,11 +215,10 @@ impl DashboardModule {
         }
     }
 
-    fn refresh_snapshot(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn refresh_snapshot(&mut self, cx: &mut Context<Self>) {
         let next = Snapshot::read(cx);
         if next != self.snapshot {
-            let size_changed = next.tray.is_empty() != self.snapshot.tray.is_empty()
-                || next.notifications.is_empty() != self.snapshot.notifications.is_empty();
+            let size_changed = snapshot_size_changed(&self.snapshot, &next);
             self.player_bus = retain_player(self.player_bus.as_deref(), &next.players);
             if self
                 .navigation
@@ -437,6 +436,10 @@ pub(crate) fn step_overlay_progress(start: Instant, now: Instant, closing: bool)
 }
 pub(crate) fn slider_fraction(x: f32, left: f32, width: f32) -> Option<f32> {
     (width > 0.0).then(|| ((x - left) / width).clamp(0.0, 1.0))
+}
+fn snapshot_size_changed(prev: &Snapshot, next: &Snapshot) -> bool {
+    next.tray.is_empty() != prev.tray.is_empty()
+        || next.notifications.is_empty() != prev.notifications.is_empty()
 }
 impl EventEmitter<CapsuleModuleEvent> for DashboardModule {}
 impl CapsuleModule for DashboardModule {
