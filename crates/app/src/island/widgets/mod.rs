@@ -1,5 +1,6 @@
 pub mod default;
 pub(crate) mod default_expanded;
+pub(crate) mod lyrics;
 pub(crate) mod style;
 
 pub mod launcher;

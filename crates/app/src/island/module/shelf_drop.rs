@@ -29,7 +29,10 @@ impl ShelfDropModule {
 
     pub fn open(&mut self, previous: CapsuleModuleId, cx: &mut Context<Self>) {
         if self.return_to.is_some()
-            || !matches!(previous, CapsuleModuleId::Default | CapsuleModuleId::Shelf)
+            || !matches!(
+                previous,
+                CapsuleModuleId::Default | CapsuleModuleId::Lyrics | CapsuleModuleId::Shelf
+            )
         {
             return;
         }

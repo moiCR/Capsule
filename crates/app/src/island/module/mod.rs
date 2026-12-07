@@ -5,6 +5,7 @@ pub(crate) mod default;
 pub(crate) mod default_expanded;
 pub(crate) mod emoji;
 pub(crate) mod launcher;
+pub(crate) mod lyrics;
 pub(crate) mod notification;
 pub(crate) mod polkit;
 pub(crate) mod record;
@@ -26,6 +27,7 @@ pub struct CapsuleModuleManager {
     default: Entity<DefaultModule>,
     pub(super) default_expanded: Entity<default_expanded::DefaultExpandedModule>,
     launcher: Entity<LauncherModule>,
+    pub(super) lyrics: Entity<lyrics::LyricsModule>,
     pub(super) dashboard: Entity<DashboardModule>,
     pub(super) appearance: Entity<appearance::AppearanceModule>,
     pub(super) clipboard: Entity<clipboard::ClipboardModule>,
@@ -44,6 +46,7 @@ impl CapsuleModuleManager {
             default: cx.new(DefaultModule::new),
             default_expanded: cx.new(default_expanded::DefaultExpandedModule::new),
             launcher: cx.new(|cx| LauncherModule::new(window, cx)),
+            lyrics: cx.new(lyrics::LyricsModule::new),
             dashboard: cx.new(|cx| DashboardModule::new(window, cx)),
             appearance: cx.new(appearance::AppearanceModule::new),
             clipboard: cx.new(|cx| clipboard::ClipboardModule::new(window, cx)),
@@ -112,6 +115,9 @@ impl CapsuleModuleManager {
             cx.subscribe(&self.launcher, |capsule, _, event, cx| {
                 capsule.handle_module_event(event, cx);
             }),
+            cx.subscribe(&self.lyrics, |capsule, _, event, cx| {
+                capsule.handle_module_event(event, cx);
+            }),
         ]
     }
 
@@ -130,6 +136,10 @@ impl CapsuleModuleManager {
         let launcher = gpui::size(
             gpui::px(super::widgets::launcher::WIDTH),
             gpui::px(super::widgets::launcher::MAX_HEIGHT),
+        );
+        let lyrics = gpui::size(
+            gpui::px(super::widgets::lyrics::MAX_WIDTH),
+            gpui::px(idle_height.max(40.0)),
         );
         let shelf = gpui::size(
             gpui::px(super::widgets::shelf::WIDTH),
@@ -165,6 +175,7 @@ impl CapsuleModuleManager {
                 .width
                 .max(expanded.width)
                 .max(launcher.width)
+                .max(lyrics.width)
                 .max(dashboard.width)
                 .max(appearance.width)
                 .max(clipboard.width)
@@ -177,6 +188,7 @@ impl CapsuleModuleManager {
                 .height
                 .max(expanded.height)
                 .max(launcher.height)
+                .max(lyrics.height)
                 .max(dashboard.height)
                 .max(appearance.height)
                 .max(clipboard.height)
@@ -206,6 +218,7 @@ impl CapsuleModuleManager {
         match self.current {
             CapsuleModuleId::Default => self.default.clone().into(),
             CapsuleModuleId::DefaultExpanded => self.default_expanded.clone().into(),
+            CapsuleModuleId::Lyrics => self.lyrics.clone().into(),
             CapsuleModuleId::Launcher => self.launcher.clone().into(),
             CapsuleModuleId::Dashboard => self.dashboard.clone().into(),
             CapsuleModuleId::Clipboard => self.clipboard.clone().into(),
@@ -225,6 +238,7 @@ impl CapsuleModuleManager {
             CapsuleModuleId::DefaultExpanded => self
                 .default_expanded
                 .read_with(cx, |module, _| module.size()),
+            CapsuleModuleId::Lyrics => self.lyrics.read_with(cx, |module, _| module.size()),
             CapsuleModuleId::Launcher => self.launcher.read_with(cx, |module, _| module.size()),
             CapsuleModuleId::Dashboard => self.dashboard.read_with(cx, |module, _| module.size()),
             CapsuleModuleId::Clipboard => self.clipboard.read_with(cx, |module, _| module.size()),
@@ -245,6 +259,7 @@ impl CapsuleModuleManager {
 pub enum CapsuleModuleId {
     Default,
     DefaultExpanded,
+    Lyrics,
     Launcher,
     Dashboard,
     Themes,
@@ -259,6 +274,7 @@ pub enum CapsuleModuleId {
 
 pub enum CapsuleModuleEvent {
     NotificationChanged,
+    LyricsChanged,
     ShelfDropFinished {
         return_to: CapsuleModuleId,
         epoch: u64,
@@ -376,18 +392,37 @@ impl Capsule {
         });
     }
 
+    fn idle_module_id(&self, cx: &gpui::App) -> CapsuleModuleId {
+        if self.module_manager.lyrics.read(cx).is_active() {
+            CapsuleModuleId::Lyrics
+        } else {
+            CapsuleModuleId::Default
+        }
+    }
+
     pub(crate) fn handle_module_event(
         &mut self,
         event: &CapsuleModuleEvent,
         cx: &mut Context<Self>,
     ) {
         let previous_module = self.module_manager.current_id();
+        if matches!(event, CapsuleModuleEvent::LyricsChanged) {
+            let active = self.module_manager.lyrics.read(cx).is_active();
+            if previous_module == CapsuleModuleId::Default && active {
+                self.handle_module_event(&CapsuleModuleEvent::Open(CapsuleModuleId::Lyrics), cx);
+            } else if previous_module == CapsuleModuleId::Lyrics && !active {
+                self.handle_module_event(&CapsuleModuleEvent::Open(CapsuleModuleId::Default), cx);
+            }
+            return;
+        }
         if matches!(event, CapsuleModuleEvent::NotificationChanged) {
             let notification = self.module_manager.notification.read(cx);
             let popup_active =
                 previous_module == CapsuleModuleId::Notification && !notification.history;
             let show = notification.latest.is_some()
-                && (previous_module == CapsuleModuleId::Default || popup_active);
+                && (previous_module == CapsuleModuleId::Default
+                    || previous_module == CapsuleModuleId::Lyrics
+                    || popup_active);
             let close = notification.latest.is_none() && popup_active;
             if show {
                 self.module_manager
@@ -532,8 +567,9 @@ impl Capsule {
                     .shelf_drop
                     .update(cx, |module, _| module.cancel());
                 self.set_satellite_open(false, cx);
-                self.module_manager.close();
+                self.module_manager.open(self.idle_module_id(cx));
             }
+            CapsuleModuleEvent::LyricsChanged => return,
             CapsuleModuleEvent::SizeChanged(id) => {
                 if self.module_manager.current_id() != *id {
                     return;

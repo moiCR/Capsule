@@ -172,7 +172,9 @@ impl Capsule {
             self.window_state.orb_expanded = orb_expanded;
             self.window_state.notification_popup = passive_notification;
             let keyboard = match current {
-                CapsuleModuleId::Default | CapsuleModuleId::DefaultExpanded => {
+                CapsuleModuleId::Default
+                | CapsuleModuleId::DefaultExpanded
+                | CapsuleModuleId::Lyrics => {
                     if orb_expanded {
                         gpui::layer_shell::KeyboardInteractivity::Exclusive
                     } else {

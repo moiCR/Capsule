@@ -508,6 +508,22 @@ impl SettingsView for IslandView {
                         }),
                     ))
                     .child(row_divider(&theme))
+                    .child(toggle_row(
+                        ElementId::Name("setting-idle-lyrics".into()),
+                        &text("settings.idle_lyrics_title", cx),
+                        Some(&text("settings.idle_lyrics_subtitle", cx)),
+                        config.mpris.show_lyrics,
+                        &theme,
+                        cx.listener(|_this, _, _, cx| {
+                            if cx.has_global::<AppState>() {
+                                let _ = cx.global::<AppState>().config.update(|cfg| {
+                                    cfg.mpris.show_lyrics = !cfg.mpris.show_lyrics;
+                                });
+                            }
+                            cx.notify();
+                        }),
+                    ))
+                    .child(row_divider(&theme))
                     .child(control_row(
                         &text("settings.animation_style", cx),
                         Some(&text("settings.animation_style_hint", cx)),
