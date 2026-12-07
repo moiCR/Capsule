@@ -28,6 +28,9 @@ pub trait MediaPlayer2Player {
     fn position(&self) -> zbus::Result<i64>;
 
     #[zbus(property)]
+    fn rate(&self) -> zbus::Result<f64>;
+
+    #[zbus(property)]
     fn can_go_next(&self) -> zbus::Result<bool>;
 
     #[zbus(property)]

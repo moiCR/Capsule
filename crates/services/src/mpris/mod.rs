@@ -2,20 +2,27 @@ pub mod dbus;
 
 use crate::{ConfigService, StateCell};
 use dbus::MediaPlayer2PlayerProxy;
+use futures::StreamExt;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::watch;
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+use tokio::sync::{Notify, watch};
 use zbus::Connection;
 use zbus::zvariant::Value;
+
+static REFRESH_NOTIFY: OnceLock<Notify> = OnceLock::new();
+
+fn refresh_notify() -> &'static Notify {
+    REFRESH_NOTIFY.get_or_init(Notify::new)
+}
 
 async fn get_session_conn() -> Option<Connection> {
     crate::dbus_util::get_shared_session_conn().await
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone)]
 pub struct MediaTrack {
     pub bus_name: String,
     pub title: String,
@@ -29,7 +36,88 @@ pub struct MediaTrack {
     pub player_name: String,
     pub has_media: bool,
     pub position_micros: Option<i64>,
+    pub position_sampled_at: Option<Instant>,
+    pub playback_rate: f64,
+    pub position_epoch: u64,
     pub length_micros: Option<i64>,
+}
+
+impl Default for MediaTrack {
+    fn default() -> Self {
+        Self {
+            bus_name: String::new(),
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+            art_url: None,
+            local_art_path: None,
+            is_playing: false,
+            can_go_next: false,
+            can_go_previous: false,
+            player_name: String::new(),
+            has_media: false,
+            position_micros: None,
+            position_sampled_at: None,
+            playback_rate: 1.0,
+            position_epoch: 0,
+            length_micros: None,
+        }
+    }
+}
+
+impl PartialEq for MediaTrack {
+    fn eq(&self, other: &Self) -> bool {
+        self.bus_name == other.bus_name
+            && self.title == other.title
+            && self.artist == other.artist
+            && self.album == other.album
+            && self.art_url == other.art_url
+            && self.local_art_path == other.local_art_path
+            && self.is_playing == other.is_playing
+            && self.can_go_next == other.can_go_next
+            && self.can_go_previous == other.can_go_previous
+            && self.player_name == other.player_name
+            && self.has_media == other.has_media
+            && self.position_micros == other.position_micros
+            && self.playback_rate.to_bits() == other.playback_rate.to_bits()
+            && self.position_epoch == other.position_epoch
+            && self.length_micros == other.length_micros
+    }
+}
+
+impl Eq for MediaTrack {}
+
+impl MediaTrack {
+    /// Returns the track's playback position at the current instant.
+    pub fn current_position(&self) -> Duration {
+        self.position_at(Instant::now())
+    }
+
+    /// Computes the extrapolated playback position at `now`, accounting for playback rate
+    /// when playing and clamping against `length_micros` when available.
+    pub fn position_at(&self, now: Instant) -> Duration {
+        let base = self.position_micros.unwrap_or(0).max(0) as u64;
+        let next = if self.is_playing {
+            let elapsed = self
+                .position_sampled_at
+                .map(|t| now.saturating_duration_since(t))
+                .unwrap_or(Duration::ZERO);
+            let rate = if self.playback_rate.is_finite() && self.playback_rate > 0.0 {
+                self.playback_rate
+            } else {
+                1.0
+            };
+            let delta = (elapsed.as_secs_f64() * 1_000_000.0 * rate).round() as u64;
+            base.saturating_add(delta)
+        } else {
+            base
+        };
+        let clamped = self
+            .length_micros
+            .filter(|&len| len > 0)
+            .map_or(next, |len| next.min(len as u64));
+        Duration::from_micros(clamped)
+    }
 }
 
 struct MprisInner {
@@ -74,35 +162,48 @@ impl MprisService {
 
     pub async fn fetch_all_players_with_config(config: &ConfigService) -> Vec<MediaTrack> {
         let allowed = config.get().mpris.players.clone();
-        crate::spawn_tokio(async move { poll_all_players_dbus(&allowed).await })
+        let empty = HashMap::new();
+        crate::spawn_tokio(async move { poll_all_players_dbus(&allowed, &empty).await })
             .await
             .unwrap_or_default()
     }
 
     pub async fn play_pause_bus(bus_name: &str) -> bool {
         let bus = bus_name.to_string();
-        crate::spawn_tokio(async move { call_mpris_method(&bus, "PlayPause").await })
+        let ok = crate::spawn_tokio(async move { call_mpris_method(&bus, "PlayPause").await })
             .await
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if ok {
+            refresh_notify().notify_one();
+        }
+        ok
     }
 
     pub async fn next_bus(bus_name: &str) -> bool {
         let bus = bus_name.to_string();
-        crate::spawn_tokio(async move { call_mpris_method(&bus, "Next").await })
+        let ok = crate::spawn_tokio(async move { call_mpris_method(&bus, "Next").await })
             .await
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if ok {
+            refresh_notify().notify_one();
+        }
+        ok
     }
 
     pub async fn previous_bus(bus_name: &str) -> bool {
         let bus = bus_name.to_string();
-        crate::spawn_tokio(async move { call_mpris_method(&bus, "Previous").await })
+        let ok = crate::spawn_tokio(async move { call_mpris_method(&bus, "Previous").await })
             .await
-            .unwrap_or(false)
+            .unwrap_or(false);
+        if ok {
+            refresh_notify().notify_one();
+        }
+        ok
     }
 
     pub async fn seek_to(bus_name: &str, position_seconds: f64) -> bool {
         let bus = bus_name.to_string();
-        crate::spawn_tokio(async move {
+        let ok = crate::spawn_tokio(async move {
             let target_micros = (position_seconds.max(0.0) * 1_000_000.0) as i64;
 
             if let Some(conn) = get_session_conn().await {
@@ -112,7 +213,10 @@ impl MprisService {
                     bus.as_str()
                 };
 
-                if let Ok(builder) = MediaPlayer2PlayerProxy::builder(&conn).destination(target) {
+                if let Ok(builder) = MediaPlayer2PlayerProxy::builder(&conn)
+                    .cache_properties(zbus::proxy::CacheProperties::No)
+                    .destination(target)
+                {
                     if let Ok(Ok(proxy)) =
                         tokio::time::timeout(Duration::from_millis(500), builder.build()).await
                     {
@@ -186,7 +290,11 @@ impl MprisService {
             }
         })
         .await
-        .unwrap_or(false)
+        .unwrap_or(false);
+        if ok {
+            refresh_notify().notify_one();
+        }
+        ok
     }
 }
 
@@ -296,23 +404,121 @@ impl Default for MprisService {
     }
 }
 
+async fn next_stream_msg(stream: &mut Option<zbus::MessageStream>) -> Option<zbus::Message> {
+    match stream.as_mut() {
+        Some(s) => match s.next().await {
+            Some(Ok(msg)) => Some(msg),
+            _ => {
+                *stream = None;
+                std::future::pending().await
+            }
+        },
+        None => std::future::pending().await,
+    }
+}
+
+async fn setup_mpris_streams() -> (Option<zbus::MessageStream>, Option<zbus::MessageStream>) {
+    let Some(conn) = get_session_conn().await else {
+        return (None, None);
+    };
+
+    let seek_stream = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.mpris.MediaPlayer2.Player")
+        .ok()
+        .and_then(|b| b.member("Seeked").ok())
+        .map(|b| b.build());
+    let seek_stream = match seek_stream {
+        Some(rule) => zbus::MessageStream::for_match_rule(rule, &conn, Some(32))
+            .await
+            .ok(),
+        None => None,
+    };
+
+    let props_stream = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.Properties")
+        .ok()
+        .and_then(|b| b.member("PropertiesChanged").ok())
+        .and_then(|b| b.path("/org/mpris/MediaPlayer2").ok())
+        .map(|b| b.build());
+    let props_stream = match props_stream {
+        Some(rule) => zbus::MessageStream::for_match_rule(rule, &conn, Some(64))
+            .await
+            .ok(),
+        None => None,
+    };
+
+    (seek_stream, props_stream)
+}
+
 async fn run_mpris_listener(inner: Arc<MprisInner>, config: ConfigService) {
+    let (mut seek_stream, mut props_stream) = setup_mpris_streams().await;
+    let mut seek_epoch: u64 = 0;
+    let mut recent_seeks: HashMap<String, (i64, Instant, u64)> = HashMap::new();
+
     loop {
+        let now = Instant::now();
+        recent_seeks.retain(|_, (_, at, _)| {
+            now.saturating_duration_since(*at) < Duration::from_millis(1500)
+        });
+
         let allowed = config.get().mpris.players.clone();
-        let current_players = poll_all_players_dbus(&allowed).await;
+        let current_players = poll_all_players_dbus(&allowed, &recent_seeks).await;
         let is_playing = current_players.iter().any(|p| p.is_playing);
         inner.players.set(current_players);
+
         let delay = if is_playing {
             Duration::from_millis(500)
         } else {
             Duration::from_millis(1500)
         };
-        tokio::time::sleep(delay).await;
+
+        tokio::select! {
+            msg = next_stream_msg(&mut seek_stream) => {
+                if let Some(msg) = msg {
+                    seek_epoch = seek_epoch.wrapping_add(1);
+                    if let (Ok(pos), Some(sender)) = (
+                        msg.body().deserialize::<i64>(),
+                        msg.header().sender().map(|s| s.as_str().to_string()),
+                    ) {
+                        recent_seeks.insert(sender, (pos, Instant::now(), seek_epoch));
+                    }
+                }
+            }
+            _ = next_stream_msg(&mut props_stream) => {}
+            _ = refresh_notify().notified() => {
+                seek_epoch = seek_epoch.wrapping_add(1);
+            }
+            _ = tokio::time::sleep(delay) => {}
+        }
     }
 }
 
-async fn poll_single_player(connection: &Connection, mpris_name: String) -> Option<MediaTrack> {
+async fn resolve_name_owner(connection: &Connection, name: &str) -> Option<String> {
+    let reply = tokio::time::timeout(
+        Duration::from_millis(150),
+        connection.call_method(
+            Some("org.freedesktop.DBus"),
+            "/org/freedesktop/DBus",
+            Some("org.freedesktop.DBus"),
+            "GetNameOwner",
+            &(name,),
+        ),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    reply.body().deserialize::<String>().ok()
+}
+
+async fn poll_single_player(
+    connection: &Connection,
+    mpris_name: String,
+    recent_seeks: &HashMap<String, (i64, Instant, u64)>,
+) -> Option<MediaTrack> {
     let builder = MediaPlayer2PlayerProxy::builder(connection)
+        .cache_properties(zbus::proxy::CacheProperties::No)
         .destination(mpris_name.as_str())
         .ok()?;
     let proxy = tokio::time::timeout(Duration::from_millis(800), builder.build())
@@ -336,11 +542,6 @@ async fn poll_single_player(connection: &Connection, mpris_name: String) -> Opti
 
     let (title, artist, album, art_url, length_micros) = parse_metadata(&metadata);
 
-    let position_micros = tokio::time::timeout(Duration::from_millis(300), proxy.position())
-        .await
-        .ok()
-        .and_then(|r| r.ok());
-
     let can_go_next = tokio::time::timeout(Duration::from_millis(300), proxy.can_go_next())
         .await
         .ok()
@@ -352,6 +553,13 @@ async fn poll_single_player(connection: &Connection, mpris_name: String) -> Opti
         .ok()
         .and_then(|r| r.ok())
         .unwrap_or(true);
+
+    let playback_rate = tokio::time::timeout(Duration::from_millis(250), proxy.rate())
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .filter(|r| r.is_finite() && *r > 0.0)
+        .unwrap_or(1.0);
 
     let has_media = !title.is_empty() && title != "Silence";
 
@@ -383,6 +591,31 @@ async fn poll_single_player(connection: &Connection, mpris_name: String) -> Opti
         None
     };
 
+    // Query live Position last (with CacheProperties::No) right before sampling the monotonic clock.
+    let live_pos = tokio::time::timeout(Duration::from_millis(300), proxy.position())
+        .await
+        .ok()
+        .and_then(|r| r.ok());
+    let sampled_at = Instant::now();
+
+    let recent_seek = if !recent_seeks.is_empty() {
+        resolve_name_owner(connection, &mpris_name)
+            .await
+            .and_then(|owner| recent_seeks.get(&owner).copied())
+            .filter(|(_, at, _)| {
+                sampled_at.saturating_duration_since(*at) < Duration::from_millis(1000)
+            })
+    } else {
+        None
+    };
+
+    let (position_micros, position_sampled_at, position_epoch) = match (live_pos, recent_seek) {
+        (Some(pos), Some((_, _, epoch))) => (Some(pos), Some(sampled_at), epoch),
+        (Some(pos), None) => (Some(pos), Some(sampled_at), 0),
+        (None, Some((seek_pos, seek_at, epoch))) => (Some(seek_pos), Some(seek_at), epoch),
+        (None, None) => (None, None, 0),
+    };
+
     let final_bus_name = if mpris_name.to_lowercase().contains("spotify") {
         "org.mpris.MediaPlayer2.spotify".to_string()
     } else {
@@ -402,6 +635,9 @@ async fn poll_single_player(connection: &Connection, mpris_name: String) -> Opti
         player_name: clean_name,
         has_media,
         position_micros,
+        position_sampled_at,
+        playback_rate,
+        position_epoch,
         length_micros,
     })
 }
@@ -425,7 +661,10 @@ fn is_allowed_player(dbus_name: &str, allowed: &[String]) -> bool {
     })
 }
 
-async fn poll_all_players_dbus(allowed_players: &[String]) -> Vec<MediaTrack> {
+async fn poll_all_players_dbus(
+    allowed_players: &[String],
+    recent_seeks: &HashMap<String, (i64, Instant, u64)>,
+) -> Vec<MediaTrack> {
     let connection = match get_session_conn().await {
         Some(conn) => conn,
         None => return Vec::new(),
@@ -465,7 +704,7 @@ async fn poll_all_players_dbus(allowed_players: &[String]) -> Vec<MediaTrack> {
 
     let futures = mpris_names
         .into_iter()
-        .map(|name| poll_single_player(&connection, name));
+        .map(|name| poll_single_player(&connection, name, recent_seeks));
 
     let results = futures::future::join_all(futures).await;
     let mut players: Vec<MediaTrack> = results.into_iter().flatten().collect();
@@ -628,5 +867,51 @@ mod tests {
             "org.mpris.MediaPlayer2.chromium",
             &allowed
         ));
+    }
+
+    #[test]
+    fn current_position_extrapolates_with_rate_and_clamps() {
+        let sampled_at = Instant::now();
+        let mut track = MediaTrack {
+            is_playing: true,
+            position_micros: Some(10_000_000),
+            position_sampled_at: Some(sampled_at),
+            playback_rate: 1.5,
+            length_micros: Some(15_000_000),
+            ..Default::default()
+        };
+        assert_eq!(
+            track.position_at(sampled_at + Duration::from_secs(2)),
+            Duration::from_secs(13)
+        );
+        assert_eq!(
+            track.position_at(sampled_at + Duration::from_secs(10)),
+            Duration::from_secs(15)
+        );
+
+        track.is_playing = false;
+        assert_eq!(
+            track.position_at(sampled_at + Duration::from_secs(5)),
+            Duration::from_secs(10)
+        );
+    }
+
+    #[test]
+    fn media_track_equality_ignores_sampled_at_but_tracks_seek_epoch() {
+        let t1 = Instant::now();
+        let t2 = t1 + Duration::from_millis(500);
+        let a = MediaTrack {
+            position_micros: Some(5_000_000),
+            position_sampled_at: Some(t1),
+            position_epoch: 1,
+            ..Default::default()
+        };
+        let mut b = MediaTrack {
+            position_sampled_at: Some(t2),
+            ..a.clone()
+        };
+        assert_eq!(a, b);
+        b.position_epoch = 2;
+        assert_ne!(a, b);
     }
 }

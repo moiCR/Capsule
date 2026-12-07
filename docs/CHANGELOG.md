@@ -20,3 +20,4 @@ All notable changes to Capsule are documented in this file.
 ### Bug Fixes
 * **Input Text Contrast & Button Fills**: Fixed dark/light mode input text color inheritance across `gpui-component` inputs and restored opaque button fills on custom button variants.
 * **Duplicate Launcher App Execution**: Fixed a bug where pressing `Enter` in the Island or Bar launcher launched the selected application twice due to duplicate `capture_key_down` and `InputEvent::PressEnter` handling, and guarded against held-key repeats or post-launch triggers.
+* **Lyrics Synchronization & Seeking**: Bypassed `zbus` property caching (`CacheProperties::No`) so MPRIS `Position` reads live playback positions, added `Seeked` and `PropertiesChanged` D-Bus signal listeners with monotonic rate-aware position tracking (`MediaTrack::current_position`), added duration-validated LRCLIB matching and noise tag cleanup, and added support for LRC `[offset:]` tags and enhanced inline timestamps.

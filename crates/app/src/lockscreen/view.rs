@@ -24,9 +24,6 @@ pub struct LockScreen {
     is_checking: bool,
     pub focus_handle: gpui::FocusHandle,
     pub entry_start_time: Option<Instant>,
-    last_track_key: String,
-    last_track_pos_micros: u64,
-    last_track_pos_time: Instant,
     pub current_lyric_idx: usize,
     pub lyric_change_time: Instant,
     pub blurred_wallpaper: Option<PathBuf>,
@@ -115,9 +112,6 @@ impl LockScreen {
             is_checking: false,
             focus_handle,
             entry_start_time: None,
-            last_track_key: String::new(),
-            last_track_pos_micros: 0,
-            last_track_pos_time: Instant::now(),
             current_lyric_idx: 0,
             lyric_change_time: Instant::now(),
             blurred_wallpaper,
@@ -255,21 +249,7 @@ impl Render for LockScreen {
             let app_state = cx.global::<AppState>();
             let track = app_state.mpris.get_current_track();
             if track.has_media {
-                let id = format!("{} - {}", track.title, track.artist);
-                let raw_pos = track.position_micros.unwrap_or(0).max(0) as u64;
-
-                if self.last_track_key != id || raw_pos != self.last_track_pos_micros {
-                    self.last_track_key = id;
-                    self.last_track_pos_micros = raw_pos;
-                    self.last_track_pos_time = Instant::now();
-                }
-
-                let estimated_pos = if track.is_playing {
-                    raw_pos + self.last_track_pos_time.elapsed().as_micros() as u64
-                } else {
-                    raw_pos
-                };
-                let pos = Duration::from_micros(estimated_pos);
+                let pos = track.current_position();
 
                 if let Some(cached_opt) = app_state
                     .lyrics

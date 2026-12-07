@@ -38,9 +38,6 @@ impl LyricsModule {
         let worker_handle = services::spawn_tokio(async move {
             let mut players_rx = mpris.subscribe_players();
             let mut config_rx = config.subscribe();
-            let mut last_track_key = String::new();
-            let mut last_raw_pos: u64 = 0;
-            let mut last_pos_at = Instant::now();
             let mut last_sent: Option<(Option<String>, u32)> = None;
 
             loop {
@@ -49,7 +46,7 @@ impl LyricsModule {
                 let idle_height = cfg.ui.idle_height;
                 let active_track = if show_lyrics {
                     players_rx
-                        .borrow()
+                        .borrow_and_update()
                         .iter()
                         .find(|p| p.is_playing && p.has_media)
                         .cloned()
@@ -61,15 +58,7 @@ impl LyricsModule {
                 let mut should_poll = false;
 
                 if let Some(track) = active_track {
-                    let track_key = format!("{} - {}", track.title, track.artist);
-                    let raw_pos = track.position_micros.unwrap_or(0).max(0) as u64;
-                    if last_track_key != track_key || raw_pos != last_raw_pos {
-                        last_track_key = track_key;
-                        last_raw_pos = raw_pos;
-                        last_pos_at = Instant::now();
-                    }
-                    let estimated_pos =
-                        Duration::from_micros(raw_pos + last_pos_at.elapsed().as_micros() as u64);
+                    let estimated_pos = track.current_position();
 
                     match lyrics.get_cached_lyrics(&track.title, &track.artist) {
                         Some(Some(track_lyrics)) if !track_lyrics.synced_lines.is_empty() => {
@@ -92,9 +81,6 @@ impl LyricsModule {
                             );
                         }
                     }
-                } else {
-                    last_track_key.clear();
-                    last_raw_pos = 0;
                 }
 
                 let state_key = (next_line.clone(), idle_height.to_bits());
@@ -115,7 +101,7 @@ impl LyricsModule {
                                 config_rx = config.subscribe();
                             }
                         }
-                        _ = tokio::time::sleep(Duration::from_millis(150)) => {}
+                        _ = tokio::time::sleep(Duration::from_millis(100)) => {}
                     }
                 } else {
                     tokio::select! {
