@@ -4,7 +4,7 @@ use gpui::{AnyElement, ColorExt, Context, FontWeight, IntoElement, div, img, pre
 use gpui_component::input::Input;
 use services::{NotificationItem, NotificationStore};
 use std::path::PathBuf;
-use ui::components::{Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Chip, IconButton};
+use ui::components::{Badge, BadgeVariant, Button, ButtonSize, ButtonVariant, Chip};
 use ui::theme::Theme;
 
 pub const WIDTH: f32 = 440.0;
@@ -138,69 +138,88 @@ pub fn render(
     theme: &Theme,
     cx: &mut Context<NotificationModule>,
 ) -> AnyElement {
-    let mut root = div()
-        .size_full()
-        .p(px(16.0))
-        .flex()
-        .flex_col()
-        .gap(px(12.0));
+    let hover = style::ghost_hover(theme);
     if module.history {
-        root = root.child(
-            div()
-                .h(px(36.0))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(
+        let header = div()
+            .w_full()
+            .h(px(48.0))
+            .px(px(14.0))
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .text_size(px(14.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(module.text("dashboard.notifications_title", cx)),
+                    )
+                    .child(
+                        Badge::new(module.items.len().to_string())
+                            .id("notification-count")
+                            .variant(BadgeVariant::Neutral),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.0))
+                    .when(!module.items.is_empty(), |s| {
+                        s.child(
                             div()
-                                .text_size(px(18.0))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(module.text("dashboard.notifications_title", cx)),
-                        )
-                        .child(
-                            Badge::new(module.items.len().to_string())
-                                .id("notification-count")
-                                .variant(BadgeVariant::Neutral),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(6.0))
-                        .when(!module.items.is_empty(), |s| {
-                            s.child(
-                                IconButton::new("notification-clear", "trash.svg")
-                                    .size(30.0)
-                                    .tooltip(module.text("dashboard.clear_all", cx))
-                                    .on_click(cx.listener(|_, _, _, _| {
-                                        NotificationStore::global().clear_all_notifications()
-                                    })),
-                            )
-                        })
-                        .child(
-                            IconButton::new("notification-close", "close.svg")
-                                .size(30.0)
-                                .tooltip(module.text("common.close", cx))
-                                .on_click(
-                                    cx.listener(|_, _, _, cx| cx.emit(CapsuleModuleEvent::Close)),
+                                .id("notification-clear")
+                                .size(px(28.0))
+                                .rounded(px(8.0))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover_style(move |h| h.bg(hover))
+                                .on_click(cx.listener(|_, _, _, _| {
+                                    NotificationStore::global().clear_all_notifications()
+                                }))
+                                .child(
+                                    svg()
+                                        .path("trash.svg")
+                                        .size(px(14.0))
+                                        .text_color(theme.on_surface_variant()),
                                 ),
-                        ),
-                ),
-        );
+                        )
+                    })
+                    .child(
+                        div()
+                            .id("notification-close")
+                            .size(px(28.0))
+                            .rounded(px(8.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover_style(move |h| h.bg(hover))
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(CapsuleModuleEvent::Close)))
+                            .child(
+                                svg()
+                                    .path("close.svg")
+                                    .size(px(14.0))
+                                    .text_color(theme.on_surface_variant()),
+                            ),
+                    ),
+            );
         let mut list = div()
             .id("notification-history")
             .flex_1()
             .min_h_0()
+            .p(px(10.0))
             .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(10.0));
+            .gap(px(8.0));
         if module.items.is_empty() {
             list = list.child(
                 div()
@@ -210,12 +229,12 @@ pub fn render(
                     .flex_col()
                     .items_center()
                     .justify_center()
-                    .gap(px(12.0))
+                    .gap(px(10.0))
                     .child(
                         svg()
                             .path("bell.svg")
-                            .size(px(28.0))
-                            .text_color(theme.foreground_muted()),
+                            .size(px(24.0))
+                            .text_color(theme.foreground_muted().opacity(0.6)),
                     )
                     .child(
                         div()
@@ -228,12 +247,28 @@ pub fn render(
         for item in module.items.iter().rev() {
             list = list.child(card(module, item, false, theme, cx));
         }
-        root.child(list).into_any_element()
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .font_family(theme.font_family())
+            .text_color(theme.foreground())
+            .child(header)
+            .child(style::hairline(theme))
+            .child(list)
+            .into_any_element()
     } else if let Some(item) = &module.latest {
-        root.child(card(module, item, true, theme, cx))
+        div()
+            .size_full()
+            .p(px(16.0))
+            .flex()
+            .flex_col()
+            .font_family(theme.font_family())
+            .text_color(theme.foreground())
+            .child(card(module, item, true, theme, cx))
             .into_any_element()
     } else {
-        root.into_any_element()
+        div().size_full().into_any_element()
     }
 }
 
@@ -301,6 +336,7 @@ fn card(
                 module.action(id, "default".into(), window, cx)
             }));
     }
+    let dismiss_hover = style::ghost_hover(theme);
     let mut row = div()
         .id(format!("notification-card-{id}"))
         .min_w_0()
@@ -315,12 +351,10 @@ fn card(
         })
         .when(!popup, |s| {
             s.flex_shrink_0()
-                .min_h(px(100.0))
-                .p(px(14.0))
-                .rounded(px(style::CARD_RADIUS))
-                .bg(theme.surface_container_high())
-                .border_1()
-                .border_color(theme.outline_variant().opacity(0.35))
+                .min_h(px(88.0))
+                .p(px(12.0))
+                .rounded(px(12.0))
+                .bg(style::subtle_surface(theme))
         })
         .child(
             div()
@@ -331,7 +365,7 @@ fn card(
                 .gap(px(10.0))
                 .child(
                     div()
-                        .size(px(32.0))
+                        .size(px(30.0))
                         .flex_shrink_0()
                         .rounded_full()
                         .bg(theme.primary_container())
@@ -350,12 +384,25 @@ fn card(
                         .child(item.app_name.clone()),
                 )
                 .child(
-                    IconButton::new(format!("notification-dismiss-{id}"), "close.svg")
-                        .size(28.0)
+                    div()
+                        .id(format!("notification-dismiss-{id}"))
+                        .size(px(26.0))
+                        .rounded(px(8.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .cursor_pointer()
+                        .hover_style(move |h| h.bg(dismiss_hover))
                         .on_click(cx.listener(move |module, _, _, cx| {
                             cx.stop_propagation();
                             module.dismiss(id);
-                        })),
+                        }))
+                        .child(
+                            svg()
+                                .path("close.svg")
+                                .size(px(13.0))
+                                .text_color(theme.on_surface_variant()),
+                        ),
                 ),
         )
         .child(content);
@@ -405,10 +452,8 @@ fn card(
                         .w_full()
                         .h(px(36.0))
                         .px(px(10.0))
-                        .rounded(px(style::INNER_RADIUS))
-                        .bg(style::surface(theme))
-                        .border_1()
-                        .border_color(theme.outline_variant().opacity(0.35))
+                        .rounded(px(10.0))
+                        .bg(theme.surface_container_high().opacity(0.75))
                         .flex()
                         .items_center()
                         .child(
