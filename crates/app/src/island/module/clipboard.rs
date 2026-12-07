@@ -85,9 +85,7 @@ impl ClipboardModule {
                             }
                         }
                         if module.active && (changed || images_changed) {
-                            module
-                                .scroll
-                                .scroll_to_item(module.model.selected / widgets::COLUMNS);
+                            module.scroll.scroll_to_item(module.model.selected);
                             if previous_size != module.size() {
                                 cx.emit(CapsuleModuleEvent::SizeChanged(
                                     CapsuleModuleId::Clipboard,
@@ -190,7 +188,7 @@ impl ClipboardModule {
         }
         self.model.selected = index;
         if scroll {
-            self.scroll.scroll_to_item(index / widgets::COLUMNS);
+            self.scroll.scroll_to_item(index);
         }
         cx.notify();
     }
@@ -266,8 +264,10 @@ impl ClipboardModule {
             return;
         }
 
-        if key == "enter" {
-            self.copy(self.model.selected, cx);
+        if key == "enter" || key == "return" {
+            if !event.is_held {
+                self.copy(self.model.selected, cx);
+            }
             cx.stop_propagation();
             return;
         }
@@ -286,21 +286,8 @@ impl ClipboardModule {
         }
 
         if (key == "up" || key == "down") && !control && !shift {
-            self.model.navigate(match key {
-                "up" => -(widgets::COLUMNS as i32),
-                _ => widgets::COLUMNS as i32,
-            });
-            self.scroll
-                .scroll_to_item(self.model.selected / widgets::COLUMNS);
-            cx.notify();
-            cx.stop_propagation();
-            return;
-        }
-
-        if (key == "left" || key == "right") && !control && !shift && query_empty {
-            self.model.navigate(if key == "left" { -1 } else { 1 });
-            self.scroll
-                .scroll_to_item(self.model.selected / widgets::COLUMNS);
+            self.model.navigate(if key == "up" { -1 } else { 1 });
+            self.scroll.scroll_to_item(self.model.selected);
             cx.notify();
             cx.stop_propagation();
             return;
@@ -329,11 +316,12 @@ impl EventEmitter<CapsuleModuleEvent> for ClipboardModule {}
 impl CapsuleModule for ClipboardModule {
     fn size(&self) -> Size<Pixels> {
         let count = self.model.filtered.len();
-        let rows = count.div_ceil(widgets::COLUMNS).min(2);
+        let visible = count.min(widgets::MAX_VISIBLE_ROWS);
         let body = if count == 0 {
-            80.0
+            widgets::EMPTY_HEIGHT
         } else {
-            rows as f32 * widgets::CARD_HEIGHT + widgets::GRID_GAP * rows.saturating_sub(1) as f32
+            visible as f32 * widgets::ROW_HEIGHT
+                + widgets::ROW_GAP * visible.saturating_sub(1) as f32
         };
         gpui::size(
             gpui::px(widgets::WIDTH),

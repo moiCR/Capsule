@@ -6,17 +6,32 @@ use crate::island::module::{
         model::{COLUMNS, PAGE_SIZE, ROWS},
     },
 };
-use gpui::{ColorExt, Context, IntoElement, div, prelude::*, px, svg};
+use gpui::{ColorExt, Context, FontWeight, IntoElement, div, prelude::*, px, svg};
 use gpui_component::input::Input;
 use services::AppState;
-use ui::components::IconButton;
 use ui::theme::Theme;
 
-pub const WIDTH: f32 = 440.0;
-pub const HEIGHT: f32 = 430.0;
 const CELL_WIDTH: f32 = 54.0;
 const CELL_HEIGHT: f32 = 48.0;
-const GRID_HEIGHT: f32 = ROWS as f32 * CELL_HEIGHT + (ROWS - 1) as f32 * 6.0;
+const CELL_GAP_X: f32 = 5.0;
+const CELL_GAP_Y: f32 = 6.0;
+const HEADER_HEIGHT: f32 = 48.0;
+const CATEGORIES_HEIGHT: f32 = 38.0;
+const FOOTER_HEIGHT: f32 = 36.0;
+const GRID_PADDING_X: f32 = 16.0;
+const GRID_PADDING_Y: f32 = 8.0;
+const GRID_HEIGHT: f32 = ROWS as f32 * CELL_HEIGHT + (ROWS - 1) as f32 * CELL_GAP_Y;
+pub const WIDTH: f32 =
+    GRID_PADDING_X * 2.0 + COLUMNS as f32 * CELL_WIDTH + (COLUMNS - 1) as f32 * CELL_GAP_X;
+pub const HEIGHT: f32 = HEADER_HEIGHT
+    + 1.0
+    + CATEGORIES_HEIGHT
+    + 1.0
+    + GRID_PADDING_Y * 2.0
+    + GRID_HEIGHT
+    + 1.0
+    + FOOTER_HEIGHT;
+
 const CATEGORIES: &[(Option<&str>, &str)] = &[
     (None, ""),
     (Some("people"), "😊"),
@@ -33,37 +48,60 @@ const CATEGORIES: &[(Option<&str>, &str)] = &[
 pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stateful<gpui::Div> {
     let theme = cx.global::<Theme>().clone();
     let language = &cx.global::<AppState>().language;
-    let placeholder = language.get("emoji.search_placeholder");
     let empty = language.get("emoji.no_emojis");
-    let _ = placeholder;
-    let search = div()
-        .h(px(40.0))
+    let close_hover = style::ghost_hover(&theme);
+
+    let header = div()
         .w_full()
-        .px(px(12.0))
-        .rounded_full()
-        .bg(theme.surface_container_high())
-        .border_1()
-        .border_color(theme.outline_variant().opacity(0.35))
+        .h(px(HEADER_HEIGHT))
+        .px(px(14.0))
+        .flex_shrink_0()
         .flex()
         .items_center()
+        .gap(px(8.0))
         .child(
-            Input::new(&module.search_input)
-                .cleanable(true)
-                .appearance(false)
-                .bordered(false)
-                .w_full()
-                .prefix(
+            div().flex_1().min_w_0().child(
+                Input::new(&module.search_input)
+                    .cleanable(true)
+                    .appearance(false)
+                    .bordered(false)
+                    .w_full()
+                    .text_size(px(14.0))
+                    .prefix(
+                        svg()
+                            .path("search.svg")
+                            .size(px(15.0))
+                            .text_color(theme.on_surface_variant()),
+                    ),
+            ),
+        )
+        .child(
+            div()
+                .id("emoji-close")
+                .size(px(28.0))
+                .flex_shrink_0()
+                .rounded(px(8.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover_style(move |s| s.bg(close_hover))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(CapsuleModuleEvent::Close)))
+                .child(
                     svg()
-                        .path("search.svg")
-                        .size(px(16.0))
+                        .path("close.svg")
+                        .size(px(14.0))
                         .text_color(theme.on_surface_variant()),
                 ),
         );
+
     let categories = div()
-        .h(px(32.0))
-        .flex_shrink_0()
         .w_full()
+        .h(px(CATEGORIES_HEIGHT))
+        .px(px(10.0))
+        .flex_shrink_0()
         .flex()
+        .items_center()
         .gap(px(4.0))
         .children(
             CATEGORIES
@@ -71,21 +109,26 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                 .enumerate()
                 .map(|(index, &(category, label))| {
                     let selected = module.model.category == category;
+                    let hover = if selected {
+                        theme.primary_container()
+                    } else {
+                        style::row_hover(&theme)
+                    };
                     let content = if category.is_none() {
                         svg()
                             .path("sparkles.svg")
-                            .size(px(16.0))
+                            .size(px(15.0))
                             .text_color(if selected {
                                 theme.primary()
                             } else {
-                                theme.foreground_muted()
+                                theme.on_surface_variant()
                             })
                             .into_any_element()
                     } else {
                         div()
                             .font_family("Noto Color Emoji")
-                            .text_size(px(17.0))
-                            .line_height(px(22.0))
+                            .text_size(px(16.0))
+                            .line_height(px(20.0))
                             .child(label)
                             .into_any_element()
                     };
@@ -93,38 +136,36 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                         .id(("emoji-category", index))
                         .flex_1()
                         .min_w_0()
-                        .h_full()
-                        .rounded(px(style::INNER_RADIUS))
+                        .h(px(28.0))
+                        .rounded(px(8.0))
                         .bg(if selected {
                             theme.primary_container()
                         } else {
-                            theme.surface_container_high()
-                        })
-                        .border_1()
-                        .border_color(if selected {
-                            theme.primary()
-                        } else {
-                            theme.outline_variant().opacity(0.30)
+                            gpui::transparent_black()
                         })
                         .cursor_pointer()
                         .flex()
                         .items_center()
                         .justify_center()
-                        .hover_style(|s| s.bg(theme.surface_container_highest()))
+                        .hover_style(move |s| s.bg(hover))
                         .on_click(
                             cx.listener(move |module, _, _, cx| module.category(category, cx)),
                         )
                         .child(content)
                 }),
         );
+
     let page_start = module.model.page() * PAGE_SIZE;
     let mut grid = div()
-        .h(px(GRID_HEIGHT))
-        .flex_shrink_0()
         .w_full()
+        .h(px(GRID_HEIGHT + GRID_PADDING_Y * 2.0))
+        .px(px(GRID_PADDING_X))
+        .py(px(GRID_PADDING_Y))
+        .flex_shrink_0()
         .flex()
         .flex_col()
-        .gap(px(6.0));
+        .gap(px(CELL_GAP_Y));
+
     if module.model.filtered.is_empty() {
         grid = grid
             .items_center()
@@ -132,8 +173,8 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
             .child(
                 svg()
                     .path("search.svg")
-                    .size(px(26.0))
-                    .text_color(theme.foreground_muted()),
+                    .size(px(24.0))
+                    .text_color(theme.foreground_muted().opacity(0.6)),
             )
             .child(
                 div()
@@ -149,30 +190,33 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
             .get(page_start..page_end)
             .unwrap_or(&[]);
         for (row_index, row_items) in items.chunks(COLUMNS).enumerate() {
-            let mut row = div().h(px(CELL_HEIGHT)).flex_shrink_0().flex().gap(px(5.0));
+            let mut row = div()
+                .h(px(CELL_HEIGHT))
+                .flex_shrink_0()
+                .flex()
+                .gap(px(CELL_GAP_X));
             for (column, item) in row_items.iter().enumerate() {
                 let index = page_start + row_index * COLUMNS + column;
                 let selected = module.model.selected == index;
+                let hover = if selected {
+                    theme.primary_container()
+                } else {
+                    style::row_hover(&theme)
+                };
                 row = row.child(
                     div()
                         .id(("emoji-cell", index))
                         .w(px(CELL_WIDTH))
                         .h(px(CELL_HEIGHT))
                         .flex_shrink_0()
-                        .rounded(px(style::INNER_RADIUS))
-                        .border_1()
-                        .border_color(if selected {
-                            theme.primary()
-                        } else {
-                            theme.outline_variant().opacity(0.30)
-                        })
+                        .rounded(px(10.0))
                         .bg(if selected {
-                            theme.primary_container().opacity(0.70)
+                            theme.primary_container()
                         } else {
-                            theme.surface_container_high()
+                            gpui::transparent_black()
                         })
                         .cursor_pointer()
-                        .hover_style(|s| s.bg(theme.surface_container_highest()))
+                        .hover_style(move |s| s.bg(hover))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -186,7 +230,7 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                         .child(
                             div()
                                 .font_family("Noto Color Emoji")
-                                .text_size(px(24.0))
+                                .text_size(px(23.0))
                                 .line_height(px(28.0))
                                 .child(item.emoji.clone()),
                         ),
@@ -195,13 +239,16 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
             grid = grid.child(row);
         }
     }
+
+    let page_hover = style::ghost_hover(&theme);
     let footer = div()
-        .h(px(32.0))
-        .flex_shrink_0()
         .w_full()
+        .h(px(FOOTER_HEIGHT))
+        .px(px(14.0))
+        .flex_shrink_0()
         .flex()
         .items_center()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(
             div()
                 .flex_1()
@@ -214,15 +261,16 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                         .child(
                             div()
                                 .font_family("Noto Color Emoji")
-                                .text_size(px(20.0))
-                                .line_height(px(24.0))
+                                .text_size(px(18.0))
+                                .line_height(px(22.0))
                                 .child(item.emoji.clone()),
                         )
                         .child(
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .text_size(px(11.0))
+                                .text_size(px(11.5))
+                                .font_weight(FontWeight::MEDIUM)
                                 .text_ellipsis()
                                 .text_color(theme.foreground_muted())
                                 .child(item.name.clone()),
@@ -230,10 +278,22 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                 }),
         )
         .child(
-            IconButton::new("emoji-page-previous", "chevron-left.svg")
-                .size(26.0)
-                .icon_size(12.0)
-                .on_click(cx.listener(|module, _, _, cx| module.navigate("pageup", cx))),
+            div()
+                .id("emoji-page-previous")
+                .size(px(26.0))
+                .rounded(px(8.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover_style(move |s| s.bg(page_hover))
+                .on_click(cx.listener(|module, _, _, cx| module.navigate("pageup", cx)))
+                .child(
+                    svg()
+                        .path("chevron-left.svg")
+                        .size(px(13.0))
+                        .text_color(theme.on_surface_variant()),
+                ),
         )
         .child(
             div()
@@ -246,35 +306,37 @@ pub fn render(module: &EmojiModule, cx: &mut Context<EmojiModule>) -> gpui::Stat
                 )),
         )
         .child(
-            IconButton::new("emoji-page-next", "chevron-right.svg")
-                .size(26.0)
-                .icon_size(12.0)
-                .on_click(cx.listener(|module, _, _, cx| module.navigate("pagedown", cx))),
+            div()
+                .id("emoji-page-next")
+                .size(px(26.0))
+                .rounded(px(8.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover_style(move |s| s.bg(page_hover))
+                .on_click(cx.listener(|module, _, _, cx| module.navigate("pagedown", cx)))
+                .child(
+                    svg()
+                        .path("chevron-right.svg")
+                        .size(px(13.0))
+                        .text_color(theme.on_surface_variant()),
+                ),
         );
+
     div()
         .id("emoji-module")
         .size_full()
-        .p(px(16.0))
         .flex()
         .flex_col()
-        .gap(px(10.0))
-        .child(
-            div()
-                .h(px(40.0))
-                .flex_shrink_0()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .child(search)
-                .child(
-                    IconButton::new("emoji-close", "close.svg")
-                        .size(30.0)
-                        .tooltip(language.get("common.close"))
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(CapsuleModuleEvent::Close))),
-                ),
-        )
+        .font_family(theme.font_family())
+        .text_color(theme.foreground())
+        .child(header)
+        .child(style::hairline(&theme))
         .child(categories)
+        .child(style::hairline(&theme))
         .child(grid)
+        .child(style::hairline(&theme))
         .child(footer)
 }
 
@@ -286,8 +348,18 @@ mod tests {
     fn dimensions_fit_five_complete_rows_with_search_categories_and_footer() {
         assert_eq!(
             WIDTH,
-            32.0 + COLUMNS as f32 * CELL_WIDTH + (COLUMNS - 1) as f32 * 5.0
+            GRID_PADDING_X * 2.0 + COLUMNS as f32 * CELL_WIDTH + (COLUMNS - 1) as f32 * CELL_GAP_X
         );
-        assert_eq!(HEIGHT, 32.0 + 40.0 + 32.0 + GRID_HEIGHT + 32.0 + 3.0 * 10.0);
+        assert_eq!(
+            HEIGHT,
+            HEADER_HEIGHT
+                + 1.0
+                + CATEGORIES_HEIGHT
+                + 1.0
+                + GRID_PADDING_Y * 2.0
+                + GRID_HEIGHT
+                + 1.0
+                + FOOTER_HEIGHT
+        );
     }
 }
