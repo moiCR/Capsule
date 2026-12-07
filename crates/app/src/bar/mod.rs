@@ -831,6 +831,7 @@ impl Render for Bar {
             .size_full()
             .relative()
             .font_family(theme.font_family())
+            .text_color(style::text(&theme))
             .track_focus(&self.focus_handle)
             .key_context("capsule-bar")
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {

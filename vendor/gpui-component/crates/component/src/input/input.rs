@@ -692,7 +692,7 @@ impl RenderOnce for Input {
             _ => px(6.),
         };
 
-        let (bg, _) = input_style(presentation.is_disabled(), cx);
+        let (bg, fg) = input_style(presentation.is_disabled(), cx);
         let bg = if presentation.is_code_editor() {
             cx.theme().editor_background()
         } else {
@@ -764,6 +764,7 @@ impl RenderOnce for Input {
             })
             .input_h(self.size)
             .input_text_size(self.size)
+            .text_color(fg)
             .items_center()
             .when(presentation.is_multi_line(), |this| {
                 this.h_auto()

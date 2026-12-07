@@ -1,7 +1,7 @@
 use crate::theme::Theme;
 use gpui::{
-    App, ClickEvent, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, div, px, svg,
+    App, ClickEvent, ColorExt, ElementId, FontWeight, IntoElement, ParentElement, RenderOnce,
+    SharedString, Styled, Window, div, px, svg,
 };
 use gpui_component::Selectable as _;
 use gpui_component::button::{
@@ -137,6 +137,17 @@ impl RenderOnce for Chip {
             .hover(hover_bg)
             .active(theme.pressed_layer(bg));
 
+        let effective_border = if self.disabled {
+            border_col.opacity(0.35)
+        } else {
+            border_col
+        };
+        let effective_icon_col = if self.disabled {
+            text_col.opacity(0.5)
+        } else {
+            text_col
+        };
+
         let btn = ComponentButton::new(self.id)
             .custom(variant)
             .selected(self.selected)
@@ -145,7 +156,7 @@ impl RenderOnce for Chip {
             .px(px(px_val))
             .gap(px(6.0))
             .border_1()
-            .border_color(border_col)
+            .border_color(effective_border)
             .text_size(px(font_size))
             .font_family(theme.font_family())
             .font_weight(FontWeight::MEDIUM)
@@ -153,7 +164,12 @@ impl RenderOnce for Chip {
         let mut btn = gpui_component::Disableable::disabled(btn, self.disabled);
 
         if let Some(icon) = self.icon {
-            btn = btn.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
+            btn = btn.child(
+                svg()
+                    .path(icon)
+                    .size(px(icon_sz))
+                    .text_color(effective_icon_col),
+            );
         }
 
         btn = btn.child(div().text_ellipsis().child(self.label));
@@ -163,7 +179,7 @@ impl RenderOnce for Chip {
                 svg()
                     .path(right_icon)
                     .size(px(icon_sz))
-                    .text_color(text_col),
+                    .text_color(effective_icon_col),
             );
         }
 

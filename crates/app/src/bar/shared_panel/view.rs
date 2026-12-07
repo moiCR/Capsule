@@ -406,6 +406,8 @@ pub fn render_panel_container(
     let panel = div()
         .id("shared-panel-container")
         .key_context("shared-panel")
+        .font_family(theme.font_family())
+        .text_color(style::text(theme))
         .absolute()
         .top(bar_height - px(1.0))
         .left(current_x)

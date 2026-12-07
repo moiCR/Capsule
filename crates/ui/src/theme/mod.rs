@@ -327,8 +327,8 @@ pub fn sync_gpui_component_theme(theme: &Theme, cx: &mut gpui::App) {
     let surface = theme.surface_container();
     let surface_hi = theme.surface_container_high();
     let surface_top = theme.surface_container_highest();
-    let fg = theme.foreground();
-    let fg_muted = theme.foreground_muted();
+    let fg = opaque(theme.foreground());
+    let fg_muted = opaque(theme.foreground_muted());
     let primary = theme.primary();
     let primary_fg = theme.on_primary();
     let primary_hover = theme.primary_hover();
@@ -363,6 +363,11 @@ pub fn sync_gpui_component_theme(theme: &Theme, cx: &mut gpui::App) {
         c.button_primary_hover = primary_hover;
         c.button_primary_active = primary_active;
         c.button_primary_foreground = primary_fg;
+
+        c.button = surface_hi;
+        c.button_hover = surface_top;
+        c.button_active = surface_top;
+        c.button_foreground = fg;
 
         c.secondary = surface_hi;
         c.secondary_hover = surface_top;

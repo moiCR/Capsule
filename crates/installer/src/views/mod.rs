@@ -77,6 +77,8 @@ pub fn render_installer(
         .relative()
         .size_full()
         .overflow_hidden()
+        .font_family(theme.font_family())
+        .text_color(theme.foreground())
         .bg(theme.background())
         .child(main_layout)
         .children(modal_overlay)

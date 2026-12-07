@@ -239,6 +239,17 @@ impl RenderOnce for Button {
             ButtonRounded::Size(px(10.0))
         };
 
+        let effective_border = if self.disabled {
+            border_col.opacity(0.35)
+        } else {
+            border_col
+        };
+        let effective_icon_col = if self.disabled {
+            text_col.opacity(0.5)
+        } else {
+            text_col
+        };
+
         let id = self.id;
         let tip_id = (id.clone(), "tip");
         let btn = ComponentButton::new(id)
@@ -249,7 +260,7 @@ impl RenderOnce for Button {
             .px(px(px_val))
             .gap(px(6.0))
             .border_1()
-            .border_color(border_col)
+            .border_color(effective_border)
             .text_size(px(font_size))
             .font_family(theme.font_family())
             .font_weight(FontWeight::MEDIUM);
@@ -260,7 +271,12 @@ impl RenderOnce for Button {
         }
 
         if let Some(icon) = self.icon {
-            btn = btn.child(svg().path(icon).size(px(icon_sz)).text_color(text_col));
+            btn = btn.child(
+                svg()
+                    .path(icon)
+                    .size(px(icon_sz))
+                    .text_color(effective_icon_col),
+            );
         }
 
         if let Some(label) = self.label {
@@ -272,7 +288,7 @@ impl RenderOnce for Button {
                 svg()
                     .path(right_icon)
                     .size(px(icon_sz))
-                    .text_color(text_col),
+                    .text_color(effective_icon_col),
             );
         }
 
@@ -426,6 +442,12 @@ impl RenderOnce for IconButton {
             ButtonRounded::Size(px(8.0))
         };
 
+        let effective_icon_col = if self.disabled {
+            icon_col.opacity(0.5)
+        } else {
+            icon_col
+        };
+
         let id = self.id;
         let tip_id = (id.clone(), "tip");
         let btn = ComponentButton::new(id)
@@ -440,7 +462,7 @@ impl RenderOnce for IconButton {
                 svg()
                     .path(self.icon)
                     .size(px(self.icon_size))
-                    .text_color(icon_col),
+                    .text_color(effective_icon_col),
             );
         let mut btn = gpui_component::Disableable::disabled(btn, self.disabled);
 

@@ -585,6 +585,8 @@ impl Render for LockScreen {
             .relative()
             .w_full()
             .h_full()
+            .font_family(theme.font_family())
+            .text_color(theme.foreground())
             .bg(theme.background())
             .when_some(self.blurred_wallpaper.as_ref(), |this, blur_path| {
                 this.child(
