@@ -72,6 +72,7 @@ impl EmojiModule {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
+        crate::emoji_font::ensure_emoji_font_loaded(cx);
         self.query.clear();
         let input = self.search_input.clone();
         let handle = self.window_handle;

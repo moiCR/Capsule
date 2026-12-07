@@ -8,16 +8,33 @@ pub struct Assets;
 
 #[derive(RustEmbed)]
 #[folder = "fonts"]
-pub struct FontAssets;
+#[include = "Geist-Regular.ttf"]
+#[include = "Geist-Medium.ttf"]
+#[include = "Geist-SemiBold.ttf"]
+#[include = "Geist-Bold.ttf"]
+pub struct UiFontAssets;
 
-pub fn load_fonts() -> Vec<Cow<'static, [u8]>> {
+#[derive(RustEmbed)]
+#[folder = "fonts"]
+#[include = "NotoColorEmoji.ttf"]
+pub struct EmojiFontAssets;
+
+pub fn load_ui_fonts() -> Vec<Cow<'static, [u8]>> {
     let mut fonts = Vec::new();
-    for file in FontAssets::iter() {
-        if let Some(f) = FontAssets::get(file.as_ref()) {
+    for file in UiFontAssets::iter() {
+        if let Some(f) = UiFontAssets::get(file.as_ref()) {
             fonts.push(f.data);
         }
     }
     fonts
+}
+
+pub fn load_emoji_font() -> Option<Cow<'static, [u8]>> {
+    EmojiFontAssets::get("NotoColorEmoji.ttf").map(|f| f.data)
+}
+
+pub fn load_fonts() -> Vec<Cow<'static, [u8]>> {
+    load_ui_fonts()
 }
 
 impl AssetSource for Assets {

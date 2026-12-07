@@ -12,7 +12,20 @@ use gpui::{
     WindowBounds, WindowKind, WindowOptions,
     layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions},
 };
-use services::{AppState, WallpaperTransition};
+use services::{AppState, WallpaperTransition, wallpaper::WallpaperService};
+
+fn resolve_target_size(
+    display_size: Option<gpui::Size<gpui::Pixels>>,
+    window: &Window,
+) -> (u32, u32) {
+    let logical = display_size
+        .filter(|size| f32::from(size.width) > 0.0 && f32::from(size.height) > 0.0)
+        .unwrap_or_else(|| window.viewport_size());
+    let scale = window.scale_factor().max(1.0);
+    let w = (f32::from(logical.width) * scale).round() as u32;
+    let h = (f32::from(logical.height) * scale).round() as u32;
+    if w > 0 && h > 0 { (w, h) } else { (1920, 1080) }
+}
 
 pub struct Wallpaper {
     pub animator: WallpaperAnimator,
@@ -21,7 +34,12 @@ pub struct Wallpaper {
 }
 
 impl Wallpaper {
-    pub fn new(_window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        window: &mut Window,
+        display_size: Option<gpui::Size<gpui::Pixels>>,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let target_size = resolve_target_size(display_size, window);
         let initial = cx
             .global::<AppState>()
             .wallpaper
@@ -36,10 +54,57 @@ impl Wallpaper {
                     .filter(|p| p.exists())
             });
 
+        let (initial_resolved, needs_initial_scale) = match initial {
+            Some(path) => {
+                if let Some(cached) = WallpaperService::get_cached_screen_wallpaper(
+                    &path,
+                    target_size.0,
+                    target_size.1,
+                ) {
+                    (Some(cached), None)
+                } else {
+                    (None, Some(path))
+                }
+            }
+            None => (None, None),
+        };
+
+        if let Some(raw_initial) = needs_initial_scale {
+            let (max_w, max_h) = target_size;
+            cx.spawn(async move |this, cx| {
+                let scaled = services::spawn_blocking(move || {
+                    WallpaperService::create_or_get_screen_wallpaper(&raw_initial, max_w, max_h)
+                })
+                .await;
+                if let Ok(scaled) = scaled {
+                    let _ = this.update(cx, |wallpaper, cx| {
+                        if wallpaper.animator.current.is_none() {
+                            wallpaper.set_wallpaper(
+                                scaled,
+                                WallpaperTransition::None,
+                                Duration::ZERO,
+                                cx,
+                            );
+                        }
+                    });
+                }
+            })
+            .detach();
+        }
+
         let mut watch_receiver = cx.global::<AppState>().wallpaper.subscribe();
 
+        let (max_w, max_h) = target_size;
         let watch_task = cx.spawn(async move |this, cx| {
             while let Ok(path) = watch_receiver.recv().await {
+                let scaled = services::spawn_blocking(move || {
+                    WallpaperService::create_or_get_screen_wallpaper(&path, max_w, max_h)
+                })
+                .await
+                .ok();
+                let Some(scaled) = scaled else {
+                    continue;
+                };
                 let _ = this.update(cx, |wallpaper, cx| {
                     let config = cx.global::<AppState>().config.get();
                     let transition = config.ui.wallpaper_transition;
@@ -48,13 +113,13 @@ impl Wallpaper {
                     } else {
                         (config.ui.animation_duration_ms as u64 * 2).clamp(400, 750)
                     });
-                    wallpaper.set_wallpaper(path, transition, duration, cx);
+                    wallpaper.set_wallpaper(scaled, transition, duration, cx);
                 });
             }
         });
 
         Self {
-            animator: WallpaperAnimator::new(initial),
+            animator: WallpaperAnimator::new(initial_resolved),
             animation_task: None,
             _watch_task: Some(watch_task),
         }
@@ -108,25 +173,22 @@ impl Wallpaper {
                     "Queuing eviction of previous wallpaper: {:?}",
                     prev
                 );
-                cx.spawn(async move |_this, cx| {
+                cx.spawn(async move |this, cx| {
                     cx.background_executor()
                         .timer(Duration::from_millis(150))
                         .await;
+                    let still_current = this
+                        .read_with(cx, |wallpaper, _| wallpaper.animator.current.as_ref() == Some(&prev))
+                        .unwrap_or(false);
+                    if still_current {
+                        services::log_info!(
+                            "WALLPAPER",
+                            "Skipping eviction: {:?} is still current",
+                            prev
+                        );
+                        return;
+                    }
                     cx.update(|cx| {
-                        if cx.has_global::<AppState>() {
-                            if let Some(curr) =
-                                cx.global::<AppState>().wallpaper.get_current_wallpaper()
-                            {
-                                if curr == prev {
-                                    services::log_info!(
-                                        "WALLPAPER",
-                                        "Skipping eviction: {:?} is still current",
-                                        prev
-                                    );
-                                    return;
-                                }
-                            }
-                        }
                         Self::evict_wallpaper_from_cache(&prev, cx);
                     });
                 })
@@ -222,8 +284,9 @@ impl WallpaperPanel {
                 ..Default::default()
             };
 
+            let display_size = Some(display.bounds().size);
             match cx.open_window(options, |window, cx| {
-                cx.new(|cx| Wallpaper::new(window, cx))
+                cx.new(|cx| Wallpaper::new(window, display_size, cx))
             }) {
                 Ok(_) => {
                     services::log_info!(
@@ -261,8 +324,9 @@ impl WallpaperPanel {
             ..Default::default()
         };
 
+        let display_size = cx.displays().first().map(|d| d.bounds().size);
         match cx.open_window(options, |window, cx| {
-            cx.new(|cx| Wallpaper::new(window, cx))
+            cx.new(|cx| Wallpaper::new(window, display_size, cx))
         }) {
             Ok(_) => {
                 services::log_info!("WALLPAPER", "Created default fallback wallpaper surface");

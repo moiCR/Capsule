@@ -519,6 +519,16 @@ impl Capsule {
                     .shelf_drop
                     .update(cx, |module, _| module.cancel());
                 self.module_manager.open(self.idle_module_id(cx));
+                #[cfg(target_os = "linux")]
+                cx.spawn(async move |_, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(350))
+                        .await;
+                    unsafe {
+                        libc::malloc_trim(0);
+                    }
+                })
+                .detach();
             }
             CapsuleModuleEvent::LyricsChanged => return,
             CapsuleModuleEvent::SizeChanged(id) => {

@@ -13,6 +13,7 @@ pub(crate) struct EmojiModel {
 }
 
 impl EmojiModel {
+    #[cfg(test)]
     pub fn new(items: &'static [EmojiItem]) -> Self {
         Self {
             items,
@@ -21,6 +22,25 @@ impl EmojiModel {
             category: None,
             selected: 0,
         }
+    }
+
+    pub fn empty() -> Self {
+        Self {
+            items: &[],
+            filtered: Vec::new(),
+            query: String::new(),
+            category: None,
+            selected: 0,
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn set_items(&mut self, items: &'static [EmojiItem]) {
+        self.items = items;
+        self.filter();
     }
 
     pub fn reset(&mut self) {
@@ -166,5 +186,15 @@ mod tests {
         model.search("grinning".into());
         assert_eq!(model.page(), 0);
         assert_eq!(model.selected, 0);
+    }
+
+    #[test]
+    fn empty_starts_unpopulated_until_items_are_loaded() {
+        let mut model = EmojiModel::empty();
+        assert!(model.is_empty());
+        assert!(model.filtered.is_empty());
+        model.set_items(services::EmojiService::new().load_emojis());
+        assert!(!model.is_empty());
+        assert!(!model.filtered.is_empty());
     }
 }

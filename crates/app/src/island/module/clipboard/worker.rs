@@ -42,6 +42,13 @@ pub(super) fn start(
             };
             if let Request::Active(value) = request {
                 active = value;
+                if !active {
+                    images.clear();
+                    #[cfg(target_os = "linux")]
+                    unsafe {
+                        libc::malloc_trim(0);
+                    }
+                }
                 continue;
             }
             let service = service.clone();

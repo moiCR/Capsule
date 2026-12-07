@@ -28,21 +28,23 @@ pub(crate) struct AppearanceModule {
     action: Option<Task<()>>,
     _catalog: Task<()>,
     _theme: Subscription,
+    refresh: tokio::sync::mpsc::UnboundedSender<()>,
     worker: tokio::task::JoinHandle<()>,
 }
 
 impl AppearanceModule {
     pub fn new(cx: &mut Context<Self>) -> Self {
+        let (refresh, mut refresh_rx) = tokio::sync::mpsc::unbounded_channel();
         let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
         let worker = services::spawn_tokio(async move {
-            loop {
+            while refresh_rx.recv().await.is_some() {
+                while refresh_rx.try_recv().is_ok() {}
                 let Ok(catalog) = tokio::task::spawn_blocking(Catalog::load).await else {
                     break;
                 };
                 if sender.send(catalog).await.is_err() {
                     break;
                 }
-                tokio::time::sleep(Duration::from_secs(60)).await;
             }
         });
         let catalog = cx.spawn(async move |this, cx| {
@@ -105,6 +107,7 @@ impl AppearanceModule {
                     cx.notify();
                 }
             }),
+            refresh,
             worker,
         }
     }
@@ -131,6 +134,7 @@ impl AppearanceModule {
         self.active = true;
         self.error = None;
         self.animation = None;
+        let _ = self.refresh.send(());
         let selected = self
             .themes
             .iter()

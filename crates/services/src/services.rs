@@ -92,6 +92,8 @@ pub fn tokio_handle() -> tokio::runtime::Handle {
     static FALLBACK_RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     let rt = FALLBACK_RUNTIME.get_or_init(|| {
         tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .max_blocking_threads(4)
             .enable_all()
             .thread_name("capsule-tokio")
             .build()

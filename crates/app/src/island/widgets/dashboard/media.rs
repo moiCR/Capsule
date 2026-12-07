@@ -4,6 +4,7 @@ use gpui::{
     AnyElement, ColorExt, Context, IntoElement, PathBuilder, StyledImage, div, img, point,
     prelude::*, px, svg,
 };
+#[cfg(test)]
 use services::MediaTrack;
 use std::path::PathBuf;
 use ui::theme::Theme;

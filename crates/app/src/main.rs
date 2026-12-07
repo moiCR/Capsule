@@ -1,5 +1,6 @@
 pub mod animator;
 pub mod bar;
+pub mod emoji_font;
 pub mod island;
 pub use island as capsule;
 pub mod lockscreen;
@@ -22,6 +23,8 @@ fn main() -> std::io::Result<()> {
 
 fn run_with_runtime(run: impl FnOnce()) -> std::io::Result<()> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(4)
         .enable_all()
         .build()?;
     let _runtime_context = runtime.enter();
@@ -161,7 +164,7 @@ fn run_application() {
 
     app.run(|cx| {
         cx.set_quit_mode(gpui::QuitMode::Explicit);
-        let font_data = assets::load_fonts();
+        let font_data = assets::load_ui_fonts();
         if let Err(err) = cx.text_system().add_fonts(font_data) {
             eprintln!("Failed to load fonts: {err}");
         }
@@ -185,6 +188,17 @@ fn run_application() {
 
         wallpaper::WallpaperPanel::open(cx);
         panel::CapsulePanel::open(cx);
+
+        #[cfg(target_os = "linux")]
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+            unsafe {
+                libc::malloc_trim(0);
+            }
+        })
+        .detach();
     });
 }
 

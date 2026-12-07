@@ -28,3 +28,9 @@ fend-core = "1.5.8"
 
 futures-util = { version = "0.3.30", default-features = false }
 futures = "0.3.31"
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

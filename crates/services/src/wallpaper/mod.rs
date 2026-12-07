@@ -155,20 +155,11 @@ impl WallpaperService {
         Some(cached_path)
     }
 
-    pub fn create_or_get_screen_wallpaper(src: &Path, max_w: u32, max_h: u32) -> PathBuf {
+    fn screen_wallpaper_cache_path(src: &Path, max_w: u32, max_h: u32) -> Option<PathBuf> {
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
 
-        let Ok(metadata) = std::fs::metadata(src) else {
-            return src.to_path_buf();
-        };
-
-        if let Ok((w, h)) = image::image_dimensions(src) {
-            if w <= max_w && h <= max_h {
-                return src.to_path_buf();
-            }
-        }
-
+        let metadata = std::fs::metadata(src).ok()?;
         let modified = metadata
             .modified()
             .ok()
@@ -181,15 +172,51 @@ impl WallpaperService {
         modified.hash(&mut hasher);
         max_w.hash(&mut hasher);
         max_h.hash(&mut hasher);
+        "cover_v1".hash(&mut hasher);
         let hash = hasher.finish();
 
-        let cache_dir = PathBuf::from("/tmp/capsule_screen");
+        let cache_dir = dirs::cache_dir()
+            .unwrap_or_else(|| PathBuf::from("/tmp"))
+            .join("capsule")
+            .join("wallpaper_screen");
         let _ = std::fs::create_dir_all(&cache_dir);
-        let cached_path = cache_dir.join(format!("{:x}.jpg", hash));
+        Some(cache_dir.join(format!("{hash:x}.jpg")))
+    }
 
-        if cached_path.is_file() && cached_path.metadata().map(|m| m.len() > 0).unwrap_or(false) {
-            return cached_path;
+    /// Returns a screen-sized wallpaper path immediately when the image already
+    /// fits within `max_w x max_h` or when a cached downscaled copy exists on disk.
+    pub fn get_cached_screen_wallpaper(src: &Path, max_w: u32, max_h: u32) -> Option<PathBuf> {
+        let max_w = max_w.max(1);
+        let max_h = max_h.max(1);
+
+        if let Ok((w, h)) = image::image_dimensions(src)
+            && w <= max_w
+            && h <= max_h
+        {
+            return Some(src.to_path_buf());
         }
+
+        let cached_path = Self::screen_wallpaper_cache_path(src, max_w, max_h)?;
+        if cached_path.is_file() && cached_path.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+            Some(cached_path)
+        } else {
+            None
+        }
+    }
+
+    pub fn create_or_get_screen_wallpaper(src: &Path, max_w: u32, max_h: u32) -> PathBuf {
+        use std::io::{BufWriter, Write};
+
+        let max_w = max_w.max(1);
+        let max_h = max_h.max(1);
+
+        if let Some(cached) = Self::get_cached_screen_wallpaper(src, max_w, max_h) {
+            return cached;
+        }
+
+        let Some(cached_path) = Self::screen_wallpaper_cache_path(src, max_w, max_h) else {
+            return src.to_path_buf();
+        };
 
         let Ok(img) = image::open(src) else {
             return src.to_path_buf();
@@ -197,24 +224,37 @@ impl WallpaperService {
 
         let orig_w = img.width();
         let orig_h = img.height();
-        if orig_w == 0 || orig_h == 0 {
+        if orig_w == 0 || orig_h == 0 || (orig_w <= max_w && orig_h <= max_h) {
             return src.to_path_buf();
         }
 
-        let ratio = (max_w as f32 / orig_w as f32).min(max_h as f32 / orig_h as f32);
-        if ratio >= 1.0 {
-            return src.to_path_buf();
-        }
-
-        let target_w = ((orig_w as f32 * ratio).round() as u32).max(1);
-        let target_h = ((orig_h as f32 * ratio).round() as u32).max(1);
-
-        let downscaled = img.resize(target_w, target_h, image::imageops::FilterType::Triangle);
+        let downscaled = img.resize_to_fill(max_w, max_h, image::imageops::FilterType::CatmullRom);
+        drop(img);
         let rgb_image = downscaled.to_rgb8();
+        drop(downscaled);
 
-        if rgb_image.save(&cached_path).is_ok() {
+        let tmp_path = cached_path.with_extension("jpg.tmp");
+        let saved = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let file = std::fs::File::create(&tmp_path)?;
+            let mut writer = BufWriter::new(file);
+            let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut writer, 92);
+            encoder.encode_image(&rgb_image)?;
+            writer.flush()?;
+            std::fs::rename(&tmp_path, &cached_path)?;
+            Ok(())
+        })();
+
+        drop(rgb_image);
+
+        #[cfg(target_os = "linux")]
+        unsafe {
+            libc::malloc_trim(0);
+        }
+
+        if saved.is_ok() {
             cached_path
         } else {
+            let _ = std::fs::remove_file(&tmp_path);
             src.to_path_buf()
         }
     }
@@ -328,5 +368,40 @@ mod tests {
             WallpaperService::palette_color([[0, 0, 0, 0]].into_iter()),
             None
         );
+    }
+
+    #[test]
+    fn screen_wallpaper_scales_oversized_and_caches_and_skips_small() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temp_dir = std::env::temp_dir().join(format!("capsule_wp_test_{nonce}"));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let big_path = temp_dir.join("big.png");
+        let small_path = temp_dir.join("small.png");
+        image::RgbImage::new(640, 360).save(&big_path).unwrap();
+        image::RgbImage::new(200, 100).save(&small_path).unwrap();
+
+        assert_eq!(
+            WallpaperService::get_cached_screen_wallpaper(&small_path, 320, 180),
+            Some(small_path.clone())
+        );
+        assert_eq!(
+            WallpaperService::create_or_get_screen_wallpaper(&small_path, 320, 180),
+            small_path
+        );
+
+        let scaled = WallpaperService::create_or_get_screen_wallpaper(&big_path, 320, 180);
+        assert_ne!(scaled, big_path);
+        assert_eq!(image::image_dimensions(&scaled).unwrap(), (320, 180));
+        assert_eq!(
+            WallpaperService::get_cached_screen_wallpaper(&big_path, 320, 180),
+            Some(scaled.clone())
+        );
+
+        let _ = std::fs::remove_file(&scaled);
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

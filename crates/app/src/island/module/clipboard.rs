@@ -132,6 +132,9 @@ impl ClipboardModule {
     pub fn set_active(&mut self, active: bool) {
         if self.active != active {
             self.active = active;
+            if !active {
+                self.images.clear();
+            }
             let _ = self.sender.send(Request::Active(active));
         }
     }

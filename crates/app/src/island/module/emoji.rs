@@ -39,7 +39,7 @@ impl EmojiModule {
             }
         });
         Self {
-            model: EmojiModel::new(service.load_emojis()),
+            model: EmojiModel::empty(),
             search_input,
             _search_sub: search_sub,
             input_focus,
@@ -59,6 +59,10 @@ impl EmojiModule {
     }
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
+        crate::emoji_font::ensure_emoji_font_loaded(cx);
+        if self.model.is_empty() {
+            self.model.set_items(self.service.load_emojis());
+        }
         let input = self.search_input.clone();
         let handle = self.window_handle;
         cx.defer(move |cx| {
