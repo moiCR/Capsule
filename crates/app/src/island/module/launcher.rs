@@ -30,6 +30,7 @@ pub struct LauncherModule {
     focus_handle: FocusHandle,
     scroll: ScrollHandle,
     launch_error: Option<String>,
+    launched: bool,
     _theme_subscription: Subscription,
     _watch_task: gpui::Task<()>,
 }
@@ -54,20 +55,12 @@ impl LauncherModule {
             .unwrap_or_else(|| "Buscar aplicaciones...".to_string());
         let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
         let input_focus = search_input.read(cx).focus_handle(cx);
-        let search_sub =
-            cx.subscribe(
-                &search_input,
-                |this, state, event: &InputEvent, cx| match event {
-                    InputEvent::Change => {
-                        let query = state.read(cx).value().to_string();
-                        this.apply_query(query, cx);
-                    }
-                    InputEvent::PressEnter { .. } => {
-                        this.activate_selected(cx);
-                    }
-                    _ => {}
-                },
-            );
+        let search_sub = cx.subscribe(&search_input, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let query = state.read(cx).value().to_string();
+                this.apply_query(query, cx);
+            }
+        });
 
         Self {
             service,
@@ -83,6 +76,7 @@ impl LauncherModule {
             focus_handle: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             launch_error: None,
+            launched: false,
             _theme_subscription: cx.observe_global::<Theme>(|_, cx| cx.notify()),
             _watch_task: watch_task,
         }
@@ -118,6 +112,7 @@ impl LauncherModule {
         self.query = query;
         self.selected = 0;
         self.launch_error = None;
+        self.launched = false;
         self.scroll.scroll_to_item(0);
         if self.size() != prev_size {
             cx.emit(CapsuleModuleEvent::SizeChanged(CapsuleModuleId::Launcher));
@@ -126,6 +121,7 @@ impl LauncherModule {
     }
 
     pub(crate) fn reset_search(&mut self, cx: &mut Context<Self>) {
+        self.launched = false;
         self.clear_search_deferred(true, cx);
         self.apply_query(String::new(), cx);
         self.mouse_moved = false;
@@ -163,9 +159,13 @@ impl LauncherModule {
     }
 
     pub(crate) fn activate_selected(&mut self, cx: &mut Context<Self>) {
+        if self.launched || self.query.trim().is_empty() {
+            return;
+        }
         if self.selected == 0
             && let Some(result) = &self.calculator
         {
+            self.launched = true;
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(result.clone()));
             cx.emit(CapsuleModuleEvent::Close);
             return;
@@ -190,6 +190,7 @@ impl LauncherModule {
             cx.notify();
             return;
         }
+        self.launched = true;
         cx.emit(CapsuleModuleEvent::Close);
     }
 }

@@ -73,20 +73,12 @@ impl BarLauncher {
             "Buscar aplicaciones o calcular...".to_string()
         };
         let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
-        let search_sub =
-            cx.subscribe(
-                &search_input,
-                |this, state, event: &InputEvent, cx| match event {
-                    InputEvent::Change => {
-                        let query = state.read(cx).value().to_string();
-                        this.apply_query(query, cx);
-                    }
-                    InputEvent::PressEnter { .. } => {
-                        this.activate_selected(cx);
-                    }
-                    _ => {}
-                },
-            );
+        let search_sub = cx.subscribe(&search_input, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let query = state.read(cx).value().to_string();
+                this.apply_query(query, cx);
+            }
+        });
 
         Self {
             search_input,
@@ -276,6 +268,9 @@ impl BarLauncher {
     }
 
     pub fn activate_selected(&mut self, cx: &mut Context<Self>) {
+        if !self.is_open || self.animator.as_ref().is_some_and(|a| a.is_closing()) {
+            return;
+        }
         if self.selected == 0
             && let Some(res) = &self.calculator
         {
@@ -335,7 +330,9 @@ impl BarLauncher {
         }
 
         if key == "enter" || key == "return" {
-            self.activate_selected(cx);
+            if !event.is_held {
+                self.activate_selected(cx);
+            }
             cx.stop_propagation();
             return;
         }

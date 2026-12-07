@@ -16,7 +16,9 @@ impl LauncherModule {
 
         // When enter is pressed, launch the selected app / calculator result
         if key == "enter" || key == "return" {
-            self.activate_selected(cx);
+            if !event.is_held {
+                self.activate_selected(cx);
+            }
             cx.stop_propagation();
             return;
         }
