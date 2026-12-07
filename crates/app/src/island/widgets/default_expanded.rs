@@ -1,4 +1,5 @@
 use super::default::{render_status, render_workspaces};
+use super::style;
 use crate::island::module::{
     CapsuleModuleEvent, CapsuleModuleId, default_expanded::DefaultExpandedModule,
 };
@@ -32,7 +33,9 @@ pub fn render(
         )
     };
     let no_media = state.language.get("dashboard.no_media");
-    let hover = theme.surface_container_highest();
+    let hover_pill = style::ghost_hover(&theme);
+    let hover_media = theme.surface_container_high().opacity(0.85);
+
     let app_icon = snapshot.icon.as_ref().map_or_else(
         || {
             svg()
@@ -48,8 +51,9 @@ pub fn render(
                 .into_any_element()
         },
     );
+
     let left = div()
-        .w(px(164.0))
+        .w(px(162.0))
         .flex_shrink_0()
         .flex()
         .flex_col()
@@ -77,6 +81,7 @@ pub fn render(
             &theme,
             cx,
         )));
+
     let clock = div()
         .id("collapse-default")
         .flex()
@@ -84,12 +89,15 @@ pub fn render(
         .justify_center()
         .gap(px(10.0))
         .h(px(30.0))
+        .px(px(10.0))
+        .rounded(px(8.0))
         .cursor_pointer()
+        .hover_style(move |s| s.bg(hover_pill))
         .on_click(cx.listener(|_, _, _, cx| cx.emit(CapsuleModuleEvent::Close)))
         .child(
             div()
-                .text_size(px(24.0))
-                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(22.0))
+                .font_weight(FontWeight::SEMIBOLD)
                 .child(snapshot.time.clone()),
         )
         .child(
@@ -98,24 +106,24 @@ pub fn render(
                 .text_color(theme.foreground_muted())
                 .child(snapshot.date.clone()),
         );
+
     let mut music = div()
         .id("expanded-media")
         .w_full()
-        .h(px(54.0))
+        .h(px(52.0))
         .px(px(10.0))
-        .rounded(px(16.0))
-        .bg(theme.surface_container_high())
-        .border_1()
-        .border_color(theme.outline_variant().opacity(0.35))
+        .rounded(px(14.0))
+        .bg(style::subtle_surface(&theme))
         .flex()
         .items_center()
         .gap(px(10.0))
         .overflow_hidden();
+
     if let Some(track) = &snapshot.track {
         let cover = div()
             .size(px(34.0))
             .flex_shrink_0()
-            .rounded_full()
+            .rounded(px(10.0))
             .overflow_hidden()
             .bg(theme.surface_container_highest())
             .flex()
@@ -125,20 +133,20 @@ pub fn render(
             cover.child(
                 img(PathBuf::from(path))
                     .size_full()
-                    .rounded_full()
+                    .rounded(px(10.0))
                     .object_fit(gpui::ObjectFit::Cover),
             )
         } else {
             cover.child(
                 svg()
                     .path("music.svg")
-                    .size(px(18.0))
+                    .size(px(16.0))
                     .text_color(theme.primary()),
             )
         };
         music = music
             .cursor_pointer()
-            .hover_style(move |s| s.bg(hover))
+            .hover_style(move |s| s.bg(hover_media))
             .on_click(cx.listener(|this, _, _, _| this.toggle_playback()))
             .child(cover)
             .child(
@@ -147,10 +155,10 @@ pub fn render(
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(1.0))
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_size(px(12.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_ellipsis()
                             .child(track.title.clone()),
@@ -186,30 +194,36 @@ pub fn render(
             .text_color(theme.foreground_muted())
             .child(no_media);
     }
+
     let center = div()
-        .w(px(280.0))
+        .w(px(276.0))
         .flex_shrink_0()
         .flex()
         .flex_col()
-        .gap(px(10.0))
+        .gap(px(8.0))
         .child(clock)
         .child(music);
+
     let right = div()
-        .w(px(164.0))
+        .w(px(162.0))
         .flex_shrink_0()
         .flex()
         .flex_col()
         .items_end()
-        .gap(px(10.0))
+        .gap(px(6.0))
         .child(
             div()
                 .id("expanded-notifications")
-                .w_full()
+                .max_w_full()
+                .px(px(8.0))
+                .py(px(4.0))
+                .rounded(px(8.0))
                 .flex()
                 .justify_end()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(6.0))
                 .cursor_pointer()
+                .hover_style(move |s| s.bg(hover_pill))
                 .on_click(cx.listener(|_, _, _, cx| {
                     services::push_ipc_command(services::IpcCommand::ShowNotification);
                     cx.stop_propagation();
@@ -218,6 +232,7 @@ pub fn render(
                     div()
                         .min_w_0()
                         .text_size(px(12.0))
+                        .text_color(theme.foreground_muted())
                         .text_ellipsis()
                         .child(notification_label),
                 )
@@ -232,22 +247,30 @@ pub fn render(
         .child(
             div()
                 .id("expanded-system-status")
+                .px(px(8.0))
+                .py(px(4.0))
+                .rounded(px(8.0))
                 .cursor_pointer()
+                .hover_style(move |s| s.bg(hover_pill))
                 .on_click(cx.listener(|_, _, _, cx| {
                     cx.emit(CapsuleModuleEvent::Open(CapsuleModuleId::Dashboard))
                 }))
                 .child(render_status(&snapshot.status, &theme)),
         );
+
     div()
         .id("default-expanded-module")
         .size_full()
-        .px(px(28.0))
+        .px(px(24.0))
         .flex()
         .items_center()
-        .gap(px(18.0))
+        .justify_between()
+        .gap(px(12.0))
         .font_family(theme.font_family())
         .text_color(theme.foreground())
         .child(left)
+        .child(style::vertical_hairline(&theme, 64.0))
         .child(center)
+        .child(style::vertical_hairline(&theme, 64.0))
         .child(right)
 }
