@@ -3,17 +3,17 @@ mod input;
 use std::time::Duration;
 
 use gpui::{
-    AnyWindowHandle, Context, Entity, EventEmitter, FocusHandle, Focusable as _, IntoElement,
-    Pixels, Render, ScrollHandle, Size, Subscription, Window, div, prelude::*, px,
+    AnyWindowHandle, ColorExt, Context, Entity, EventEmitter, FocusHandle, Focusable as _,
+    IntoElement, Pixels, Render, ScrollHandle, Size, Subscription, Window, div, prelude::*, px,
 };
 use gpui_component::input::{InputEvent, InputState};
 use services::{AppState, Application, LauncherService};
 use ui::theme::Theme;
 
-use super::{CapsuleModule, CapsuleModuleEvent};
+use super::{CapsuleModule, CapsuleModuleEvent, CapsuleModuleId};
 use crate::island::widgets::launcher::{
-    COLUMNS, GRID_GAP, HEIGHT, TILE_HEIGHT, WIDTH, next_selection, render_app_tile,
-    render_calculator_tile, render_search,
+    EMPTY_HEIGHT, ERROR_HEIGHT, LIST_PADDING_Y, ROW_GAP, module_size, next_list_selection,
+    render_app_row, render_calculator_row, render_search,
 };
 
 pub struct LauncherModule {
@@ -111,13 +111,17 @@ impl LauncherModule {
         });
     }
 
-    fn apply_query(&mut self, query: String, cx: &mut Context<Self>) {
+    pub(super) fn apply_query(&mut self, query: String, cx: &mut Context<Self>) {
+        let prev_size = self.size();
         self.calculator = services::launcher::calculator::evaluate(&query);
         self.apps = self.service.search(&query);
         self.query = query;
         self.selected = 0;
         self.launch_error = None;
         self.scroll.scroll_to_item(0);
+        if self.size() != prev_size {
+            cx.emit(CapsuleModuleEvent::SizeChanged(CapsuleModuleId::Launcher));
+        }
         cx.notify();
     }
 
@@ -147,14 +151,14 @@ impl LauncherModule {
     pub(crate) fn select(&mut self, index: usize, cx: &mut Context<Self>) {
         if index < self.count() && self.selected != index {
             self.selected = index;
-            self.scroll.scroll_to_item(index / COLUMNS);
+            self.scroll.scroll_to_item(index);
             cx.notify();
         }
     }
 
-    fn navigate(&mut self, horizontal: i32, vertical: i32, cx: &mut Context<Self>) {
+    pub(super) fn navigate(&mut self, delta: i32, cx: &mut Context<Self>) {
         self.mouse_moved = false;
-        let next = next_selection(self.selected, self.count(), horizontal, vertical);
+        let next = next_list_selection(self.selected, self.count(), delta);
         self.select(next, cx);
     }
 
@@ -174,11 +178,15 @@ impl LauncherModule {
         };
         if let Err(e) = app.launch() {
             services::log_error!("Launcher", "Failed to launch application: {:?}", e);
+            let prev_size = self.size();
             self.launch_error = Some(
                 cx.global::<AppState>()
                     .language
                     .get("launcher.launch_failed"),
             );
+            if self.size() != prev_size {
+                cx.emit(CapsuleModuleEvent::SizeChanged(CapsuleModuleId::Launcher));
+            }
             cx.notify();
             return;
         }
@@ -188,7 +196,11 @@ impl LauncherModule {
 
 impl CapsuleModule for LauncherModule {
     fn size(&self) -> Size<Pixels> {
-        gpui::size(px(WIDTH), px(HEIGHT))
+        module_size(
+            !self.query.trim().is_empty(),
+            self.count(),
+            self.launch_error.is_some(),
+        )
     }
 }
 
@@ -200,98 +212,99 @@ impl Render for LauncherModule {
         let state = cx.global::<AppState>();
         let duration = Duration::from_millis(state.config.get().ui.animation_duration_ms as u64);
         let no_apps = state.language.get("launcher.no_apps");
-        let hints = format!(
-            "{}    {}    {}",
-            state.language.get("launcher.grid_navigate_hint"),
-            state.language.get("launcher.open_hint"),
-            state.language.get("launcher.close_hint")
-        );
-        let count = self.count();
-        let mut grid = div()
-            .id("launcher-grid")
-            .flex_1()
-            .min_h_0()
-            .w_full()
-            .flex()
-            .flex_col()
-            .gap(px(GRID_GAP))
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll);
-        for row_index in 0..count.div_ceil(COLUMNS) {
-            let mut row = div()
-                .id(("launcher-grid-row", row_index))
-                .w_full()
-                .h(px(TILE_HEIGHT))
-                .flex_shrink_0()
-                .flex()
-                .gap(px(GRID_GAP));
-            for column in 0..COLUMNS {
-                let index = row_index * COLUMNS + column;
-                if index >= count {
-                    row = row.child(div().flex_1().min_w_0());
-                } else if index == 0
-                    && let Some(result) = &self.calculator
-                {
-                    row = row.child(render_calculator_tile(
-                        result,
-                        self.selected == index,
-                        duration,
-                        &theme,
-                        cx,
-                    ));
-                } else {
-                    let app_index = index - usize::from(self.calculator.is_some());
-                    row = row.child(render_app_tile(
-                        &self.apps[app_index],
-                        index,
-                        self.selected == index,
-                        duration,
-                        &theme,
-                        cx,
-                    ));
-                }
-            }
-            grid = grid.child(row);
-        }
-        let content = if count == 0 {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(13.0))
-                .text_color(theme.foreground_muted())
-                .child(no_apps)
-                .into_any_element()
-        } else {
-            grid.into_any_element()
-        };
-        div()
+        let query_active = !self.query.trim().is_empty();
+
+        let mut root = div()
             .id("launcher-module")
             .size_full()
             .flex()
             .flex_col()
-            .p(px(16.0))
-            .gap(px(12.0))
             .font_family(theme.font_family())
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(Self::handle_key_down))
             .on_mouse_move(cx.listener(|this, _, _, _| {
                 this.mouse_moved = true;
             }))
-            .child(render_search(&self.search_input, duration, &theme, cx))
-            .child(content)
-            .child(
+            .child(render_search(&self.search_input, &theme, cx));
+
+        if query_active {
+            let count = self.count();
+            root = root.child(
                 div()
-                    .h(px(20.0))
+                    .w_full()
+                    .h(px(1.0))
                     .flex_shrink_0()
-                    .text_size(px(10.0))
-                    .text_color(if self.launch_error.is_some() {
-                        theme.red()
+                    .bg(theme.outline_variant().opacity(0.22)),
+            );
+
+            if count == 0 {
+                root = root.child(
+                    div()
+                        .w_full()
+                        .h(px(EMPTY_HEIGHT + LIST_PADDING_Y * 2.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(13.0))
+                        .text_color(theme.foreground_muted())
+                        .child(no_apps),
+                );
+            } else {
+                let mut list = div()
+                    .id("launcher-list")
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .px(px(8.0))
+                    .py(px(LIST_PADDING_Y))
+                    .gap(px(ROW_GAP))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll);
+
+                for index in 0..count {
+                    if index == 0
+                        && let Some(result) = &self.calculator
+                    {
+                        list = list.child(render_calculator_row(
+                            result,
+                            self.selected == index,
+                            duration,
+                            &theme,
+                            cx,
+                        ));
                     } else {
-                        theme.foreground_muted()
-                    })
-                    .child(self.launch_error.clone().unwrap_or(hints)),
-            )
+                        let app_index = index - usize::from(self.calculator.is_some());
+                        list = list.child(render_app_row(
+                            &self.apps[app_index],
+                            index,
+                            self.selected == index,
+                            duration,
+                            &theme,
+                            cx,
+                        ));
+                    }
+                }
+                root = root.child(list);
+            }
+
+            if let Some(error) = &self.launch_error {
+                root = root.child(
+                    div()
+                        .w_full()
+                        .h(px(ERROR_HEIGHT))
+                        .px(px(16.0))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .text_size(px(11.0))
+                        .text_color(theme.red())
+                        .child(error.clone()),
+                );
+            }
+        }
+
+        root
     }
 }

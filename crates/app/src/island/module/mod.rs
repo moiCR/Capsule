@@ -129,7 +129,7 @@ impl CapsuleModuleManager {
         );
         let launcher = gpui::size(
             gpui::px(super::widgets::launcher::WIDTH),
-            gpui::px(super::widgets::launcher::HEIGHT),
+            gpui::px(super::widgets::launcher::MAX_HEIGHT),
         );
         let shelf = gpui::size(
             gpui::px(super::widgets::shelf::WIDTH),

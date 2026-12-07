@@ -1,68 +1,66 @@
-use crate::island::widgets::style;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, ColorExt, Context, ElementId, IntoElement, MotionDurationExt, div, ease_in_out,
-    prelude::*, px, svg,
+    AnyElement, ColorExt, Context, ElementId, FontWeight, IntoElement, MotionDurationExt, div,
+    ease_in_out, prelude::*, px, svg,
 };
 use services::Application;
 use ui::theme::Theme;
 
-use super::TILE_HEIGHT;
+use super::ROW_HEIGHT;
 use crate::island::module::launcher::LauncherModule;
 
-struct TileContent {
+struct RowContent {
     id: ElementId,
     index: usize,
     selected: bool,
     label: String,
+    bold: bool,
     icon: AnyElement,
 }
 
-fn tile(
-    content: TileContent,
+fn row(
+    content: RowContent,
     duration: Duration,
     theme: &Theme,
     cx: &mut Context<LauncherModule>,
 ) -> impl IntoElement {
-    let TileContent {
+    let RowContent {
         id,
         index,
         selected,
         label,
+        bold,
         icon,
     } = content;
     let background = if selected {
         theme.primary_container()
     } else {
-        theme.surface_container_high()
-    };
-    let border_color = if selected {
-        theme.primary()
-    } else {
-        theme.outline_variant().opacity(0.35)
+        gpui::transparent_black()
     };
     let hover_bg = if selected {
-        theme.primary_hover()
+        theme.primary_container()
     } else {
-        theme.surface_container_highest()
+        theme.surface_container_high().opacity(0.6)
     };
+    let text_color = if selected {
+        theme.on_primary_container()
+    } else {
+        theme.foreground()
+    };
+
     div()
         .id(id)
-        .flex_1()
-        .min_w_0()
-        .h(px(TILE_HEIGHT))
+        .w_full()
+        .h(px(ROW_HEIGHT))
         .flex_shrink_0()
         .flex()
-        .flex_col()
         .items_center()
-        .justify_center()
+        .justify_between()
+        .px(px(12.0))
         .gap(px(10.0))
-        .px(px(8.0))
-        .rounded(px(style::CARD_RADIUS))
+        .rounded(px(12.0))
         .bg(background)
-        .border_1()
-        .border_color(border_color)
         .cursor_pointer()
         .transitions(|transitions| transitions.bg(duration.with_easing(ease_in_out)))
         .hover_style(move |style| style.bg(hover_bg))
@@ -75,23 +73,41 @@ fn tile(
             this.select(index, cx);
             this.activate_selected(cx);
         }))
-        .child(icon)
         .child(
             div()
-                .w_full()
-                .text_size(px(12.0))
-                .text_color(if selected {
-                    theme.on_primary_container()
-                } else {
-                    theme.foreground()
-                })
-                .text_center()
-                .text_ellipsis()
-                .child(label),
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .items_center()
+                .gap(px(10.0))
+                .child(div().flex_shrink_0().child(icon))
+                .child(
+                    div()
+                        .min_w_0()
+                        .flex_1()
+                        .text_size(px(13.5))
+                        .font_weight(if bold {
+                            FontWeight::SEMIBOLD
+                        } else {
+                            FontWeight::MEDIUM
+                        })
+                        .text_color(text_color)
+                        .text_ellipsis()
+                        .child(label),
+                ),
         )
+        .when(selected, |this| {
+            this.child(
+                div()
+                    .flex_shrink_0()
+                    .text_size(px(11.0))
+                    .text_color(theme.on_primary_container().opacity(0.65))
+                    .child("↵"),
+            )
+        })
 }
 
-pub fn render_app_tile(
+pub fn render_app_row(
     app: &Application,
     index: usize,
     selected: bool,
@@ -100,19 +116,20 @@ pub fn render_app_tile(
     cx: &mut Context<LauncherModule>,
 ) -> impl IntoElement {
     let icon = match &app.icon_path {
-        Some(path) => gpui::img(path.clone()).size(px(44.0)).into_any_element(),
+        Some(path) => gpui::img(path.clone()).size(px(26.0)).into_any_element(),
         None => svg()
             .path("question-mark.svg")
-            .size(px(44.0))
+            .size(px(22.0))
             .text_color(theme.primary())
             .into_any_element(),
     };
-    tile(
-        TileContent {
+    row(
+        RowContent {
             id: format!("launcher-app-{}", app.id).into(),
             index,
             selected,
             label: app.name.clone(),
+            bold: false,
             icon,
         },
         duration,
@@ -121,7 +138,7 @@ pub fn render_app_tile(
     )
 }
 
-pub fn render_calculator_tile(
+pub fn render_calculator_row(
     result: &str,
     selected: bool,
     duration: Duration,
@@ -129,17 +146,24 @@ pub fn render_calculator_tile(
     cx: &mut Context<LauncherModule>,
 ) -> impl IntoElement {
     let icon = div()
-        .h(px(44.0))
-        .text_size(px(24.0))
+        .size(px(26.0))
+        .rounded(px(8.0))
+        .bg(theme.primary().opacity(0.15))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(15.0))
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(theme.primary())
         .child("=")
         .into_any_element();
-    tile(
-        TileContent {
+    row(
+        RowContent {
             id: "launcher-calculator".into(),
             index: 0,
             selected,
             label: result.to_string(),
+            bold: true,
             icon,
         },
         duration,

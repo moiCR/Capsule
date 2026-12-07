@@ -42,22 +42,19 @@ impl LauncherModule {
             return;
         }
 
-        // Grid navigation with vertical arrows
+        // List navigation with vertical arrows
         if (key == "up" || key == "down") && !shift && !control {
-            self.navigate(0, if key == "up" { -1 } else { 1 }, cx);
-            cx.stop_propagation();
-            return;
-        }
-
-        // Grid navigation with left/right arrows when input is empty
-        if (key == "left" || key == "right") && !shift && !control && self.query.is_empty() {
-            self.navigate(if key == "left" { -1 } else { 1 }, 0, cx);
+            if !self.query.trim().is_empty() {
+                self.navigate(if key == "up" { -1 } else { 1 }, cx);
+            }
             cx.stop_propagation();
             return;
         }
 
         if key == "tab" && !control {
-            self.navigate(if shift { -1 } else { 1 }, 0, cx);
+            if !self.query.trim().is_empty() {
+                self.navigate(if shift { -1 } else { 1 }, cx);
+            }
             cx.stop_propagation();
         }
     }
