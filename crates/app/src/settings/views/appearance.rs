@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, App, ColorExt, Context, ElementId, IntoElement, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Styled, Window, div, img, prelude::*, px, svg,
+    AnyElement, App, ColorExt, Context, DurationWithEasing, ElementId, FontWeight, IntoElement,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Styled, Window, div, img, prelude::*, px, svg,
 };
 use services::{AppState, ShellMode, WallpaperTransition};
 use ui::components::{Button, ButtonSize, ButtonVariant};
@@ -8,7 +8,8 @@ use ui::theme::Theme;
 
 use super::SettingsView;
 use super::common::{
-    card, control_row, heading, hero_header, row_divider, segmented_selector, toggle_row,
+    card, control_row, experimental_badge, heading, hero_header, row_divider, segmented_selector,
+    toggle_row,
 };
 use crate::island::widgets::style;
 use crate::settings::Settings;
@@ -281,33 +282,94 @@ impl SettingsView for AppearanceView {
                     .child(control_row(
                         &text("settings.shell_mode", cx),
                         Some(&text("settings.shell_mode_hint", cx)),
-                        segmented_selector(
-                            "shell-mode-selector",
-                            [
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .flex_shrink_0()
+                            .p(px(3.0))
+                            .gap(px(4.0))
+                            .rounded_full()
+                            .bg(theme.surface_container_high())
+                            .border_1()
+                            .border_color(theme.outline_variant().opacity(0.35))
+                            .children([
                                 (
                                     ShellMode::Island,
                                     "mode-island",
                                     text("settings.mode_island", cx),
+                                    false,
                                 ),
                                 (
                                     ShellMode::Bar,
                                     "mode-bar",
                                     text("settings.mode_bar", cx),
+                                    true,
                                 ),
-                            ],
-                            config.ui.shell_mode,
-                            &theme,
-                            cx,
-                            |_settings, mode, _window, cx| {
-                                if cx.has_global::<AppState>() {
-                                    let _ = cx.global::<AppState>().config.update(|cfg| {
-                                        cfg.ui.shell_mode = mode;
-                                    });
-                                }
-                                crate::panel::CapsulePanel::sync_shell_mode(cx);
-                                cx.notify();
-                            },
-                        ),
+                            ].into_iter().map(|(mode, id, label, show_badge)| {
+                                let is_active = config.ui.shell_mode == mode;
+                                let badge_label = text("settings.experimental", cx);
+                                div()
+                                    .id(ElementId::Name(
+                                        format!("shell-mode-selector-{id}").into(),
+                                    ))
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .px(px(14.0))
+                                    .py(px(5.0))
+                                    .rounded_full()
+                                    .bg(if is_active {
+                                        theme.primary_container()
+                                    } else {
+                                        gpui::transparent_black()
+                                    })
+                                    .transitions(|t| {
+                                        t.bg(gpui::millis(160).with_easing(gpui::ease_in_out))
+                                    })
+                                    .hover_style(|s| {
+                                        if !is_active {
+                                            s.bg(theme.surface_container_highest())
+                                        } else {
+                                            s
+                                        }
+                                    })
+                                    .cursor_pointer()
+                                    .on_click(cx.listener(move |_settings, _, _window, cx| {
+                                        if cx.has_global::<AppState>() {
+                                            let _ = cx.global::<AppState>().config.update(|cfg| {
+                                                cfg.ui.shell_mode = mode;
+                                            });
+                                        }
+                                        crate::panel::CapsulePanel::sync_shell_mode(cx);
+                                        cx.notify();
+                                    }))
+                                    .child(
+                                        div()
+                                            .text_size(px(12.0))
+                                            .font_weight(if is_active {
+                                                FontWeight::SEMIBOLD
+                                            } else {
+                                                FontWeight::MEDIUM
+                                            })
+                                            .text_color(if is_active {
+                                                theme.on_primary_container()
+                                            } else {
+                                                theme.on_surface_variant()
+                                            })
+                                            .transitions(|t| {
+                                                t.text_color(
+                                                    gpui::millis(160)
+                                                        .with_easing(gpui::ease_in_out),
+                                                )
+                                            })
+                                            .child(label),
+                                    )
+                                    .when(show_badge, |row| {
+                                        row.child(experimental_badge(&badge_label, &theme))
+                                    })
+                            })),
                         &theme,
                     )),
             )

@@ -8,7 +8,34 @@ use ui::tracker::DimensionTracker;
 
 use crate::island::widgets::style;
 
+pub fn experimental_badge(label: &str, theme: &Theme) -> AnyElement {
+    div()
+        .px(px(7.0))
+        .py(px(2.0))
+        .rounded_full()
+        .flex_shrink_0()
+        .bg(theme.yellow().opacity(0.16))
+        .border_1()
+        .border_color(theme.yellow().opacity(0.45))
+        .text_size(px(10.0))
+        .line_height(px(13.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.yellow())
+        .child(label.to_owned())
+        .into_any_element()
+}
+
 pub fn hero_header(icon: &'static str, title: &str, subtitle: &str, theme: &Theme) -> AnyElement {
+    hero_header_with_badge(icon, title, None, subtitle, theme)
+}
+
+pub fn hero_header_with_badge(
+    icon: &'static str,
+    title: &str,
+    badge: Option<AnyElement>,
+    subtitle: &str,
+    theme: &Theme,
+) -> AnyElement {
     div()
         .flex()
         .items_center()
@@ -34,10 +61,18 @@ pub fn hero_header(icon: &'static str, title: &str, subtitle: &str, theme: &Them
                 .gap(px(2.0))
                 .child(
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(22.0))
-                        .text_color(theme.foreground())
-                        .child(title.to_owned()),
+                        .flex()
+                        .items_center()
+                        .gap(px(10.0))
+                        .min_w_0()
+                        .child(
+                            div()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(px(22.0))
+                                .text_color(theme.foreground())
+                                .child(title.to_owned()),
+                        )
+                        .when_some(badge, |row, badge| row.child(badge)),
                 )
                 .child(
                     div()

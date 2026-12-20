@@ -99,6 +99,17 @@ impl Sidebar {
                 };
                 let title = item.title(cx);
                 let icon = item.icon();
+                let experimental_label = if tab == SettingsTab::Bar {
+                    Some(if cx.has_global::<services::AppState>() {
+                        cx.global::<services::AppState>()
+                            .language
+                            .get("settings.experimental")
+                    } else {
+                        "Experimental".to_string()
+                    })
+                } else {
+                    None
+                };
 
                 div()
                     .id(("settings-tab", tab as usize))
@@ -133,6 +144,11 @@ impl Sidebar {
                             .text_color(foreground),
                     )
                     .child(div().flex_1().min_w_0().text_ellipsis().child(title))
+                    .when_some(experimental_label, |row, label| {
+                        row.child(crate::settings::views::common::experimental_badge(
+                            &label, theme,
+                        ))
+                    })
             }))
             .into_any_element()
     }

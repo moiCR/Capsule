@@ -9,8 +9,8 @@ use ui::tracker::DimensionTracker;
 
 use super::SettingsView;
 use super::common::{
-    card, control_row, heading, hero_header, row_divider, segmented_selector, slider_row,
-    toggle_row,
+    card, control_row, experimental_badge, heading, hero_header_with_badge, row_divider,
+    segmented_selector, slider_row, toggle_row,
 };
 use crate::settings::Settings;
 
@@ -498,9 +498,13 @@ impl SettingsView for BarView {
             .gap(px(20.0))
             .w_full()
             .min_w_0()
-            .child(hero_header(
+            .child(hero_header_with_badge(
                 "bar.svg",
                 &text("settings.tab_bar", cx),
+                Some(experimental_badge(
+                    &text("settings.experimental", cx),
+                    &theme,
+                )),
                 &text("settings.bar_subtitle", cx),
                 &theme,
             ))
