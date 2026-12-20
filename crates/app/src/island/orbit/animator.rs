@@ -10,6 +10,7 @@ pub(super) struct Animator {
     duration: Duration,
     delay: Duration,
     animation: CapsuleAnimation,
+    bounciness: f32,
 }
 
 impl Animator {
@@ -22,6 +23,7 @@ impl Animator {
             duration: Duration::ZERO,
             delay: Duration::ZERO,
             animation: CapsuleAnimation::default(),
+            bounciness: 0.55,
         }
     }
 
@@ -33,6 +35,10 @@ impl Animator {
 
     pub fn set_animation(&mut self, animation: CapsuleAnimation) {
         self.animation = animation;
+    }
+
+    pub fn set_bounciness(&mut self, bounciness: f32) {
+        self.bounciness = bounciness;
     }
 
     pub fn progress(&self) -> f32 {
@@ -95,7 +101,7 @@ impl Animator {
             return false;
         }
         let t = active_elapsed.as_secs_f32() / self.duration.as_secs_f32();
-        let eased = crate::animator::scalar_progress(t, self.animation, 0.75);
+        let eased = crate::animator::scalar_progress(t, self.animation, self.bounciness);
         self.progress = self.start + (self.target - self.start) * eased;
         true
     }

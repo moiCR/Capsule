@@ -304,7 +304,11 @@ pub struct UIConfig {
     #[serde(default, alias = "location")]
     pub capsule_location: CapsuleLocation,
 
-    #[serde(default, alias = "animation_style", alias = "animation_curve")]
+    #[serde(
+        default = "default_capsule_animation",
+        alias = "animation_style",
+        alias = "animation_curve"
+    )]
     pub capsule_animation: CapsuleAnimation,
 
     #[serde(default)]
@@ -319,7 +323,7 @@ pub struct UIConfig {
     #[serde(default = "default_spring_bounciness")]
     pub spring_bounciness: f32,
 
-    #[serde(default = "default_enabled")]
+    #[serde(default)]
     pub squash_stretch: bool,
 
     #[serde(default = "default_enabled")]
@@ -378,12 +382,12 @@ impl Default for UIConfig {
             clock_24_hour: true,
             capsule_style: CapsuleStyle::Normal,
             capsule_location: CapsuleLocation::Top,
-            capsule_animation: CapsuleAnimation::Fluid,
+            capsule_animation: default_capsule_animation(),
             content_transition: ContentTransition::FadeScale,
             wallpaper_path: None,
             wallpaper_transition: WallpaperTransition::Fade,
             spring_bounciness: default_spring_bounciness(),
-            squash_stretch: true,
+            squash_stretch: false,
             stagger_animation: true,
             reduced_motion: false,
             capsule_round: default_capsule_round(),
@@ -448,8 +452,12 @@ fn default_badge_round() -> f32 {
     24.0
 }
 
+fn default_capsule_animation() -> CapsuleAnimation {
+    CapsuleAnimation::Spring
+}
+
 fn default_spring_bounciness() -> f32 {
-    0.75
+    0.55
 }
 
 fn default_animation_duration_ms() -> u32 {
@@ -475,19 +483,19 @@ mod tests {
         assert!(!config.dynamic_colors);
         assert!(config.dark_mode);
         assert_eq!(config.clock_format(), "%H:%M");
-        assert_eq!(config.capsule_animation, CapsuleAnimation::Fluid);
+        assert_eq!(config.capsule_animation, CapsuleAnimation::Spring);
         assert_eq!(config.content_transition, ContentTransition::FadeScale);
-        assert_eq!(config.spring_bounciness, 0.75);
-        assert!(config.squash_stretch);
+        assert_eq!(config.spring_bounciness, 0.55);
+        assert!(!config.squash_stretch);
         assert!(config.stagger_animation);
         assert!(!config.reduced_motion);
         let fresh: UIConfig = toml::from_str("").expect("new config");
         assert!(fresh.use_new_capsule);
         assert_eq!(fresh.capsule_location, CapsuleLocation::Top);
-        assert_eq!(fresh.capsule_animation, CapsuleAnimation::Fluid);
+        assert_eq!(fresh.capsule_animation, CapsuleAnimation::Spring);
         assert_eq!(fresh.content_transition, ContentTransition::FadeScale);
-        assert_eq!(fresh.spring_bounciness, 0.75);
-        assert!(fresh.squash_stretch);
+        assert_eq!(fresh.spring_bounciness, 0.55);
+        assert!(!fresh.squash_stretch);
         assert!(fresh.stagger_animation);
         assert!(!fresh.reduced_motion);
     }
@@ -611,7 +619,7 @@ mod tests {
         assert_eq!(cfg.capsule_animation, CapsuleAnimation::Expo);
         assert_eq!(cfg.bar.animation, CapsuleAnimation::Spring);
         assert_ne!(cfg.animation_duration_ms, cfg.bar.animation_duration_ms);
-        assert!(cfg.squash_stretch);
+        assert!(!cfg.squash_stretch);
         assert!(!cfg.bar.squash_stretch);
     }
 }

@@ -29,21 +29,98 @@ mod tests {
     fn expansion_and_contraction_match_the_original_spring() {
         let now = Instant::now();
         for (start, target, expanding) in [(100.0, 300.0, true), (300.0, 100.0, false)] {
-            let mut animator = Animator::new(size(start), Duration::from_millis(200))
+            let mut animator = Animator::new(size(start), Duration::from_millis(250))
                 .with_animation(CapsuleAnimation::Spring);
             animator.transition_to(size(target), now);
-            for millis in [25, 75, 125, 175] {
-                assert!(animator.advance(now + Duration::from_millis(millis)));
-                let (width, height) = apple_island_morph(millis as f32 / 200.0, expanding);
-                assert_eq!(animator.size().width, px(start + (target - start) * width));
-                assert_eq!(
-                    animator.size().height,
-                    px(start + (target - start) * height)
-                );
+            let mut extreme = start;
+            let mut min_y_offset = 0.0_f32;
+            let mut settled = false;
+            for step in 1..=75 {
+                let running = animator.advance(now + Duration::from_millis(step * 16));
+                let w = f32::from(animator.size().width);
+                let y = f32::from(animator.y_offset());
+                if expanding {
+                    extreme = extreme.max(w);
+                } else {
+                    extreme = extreme.min(w);
+                }
+                min_y_offset = min_y_offset.min(y);
+                if !running {
+                    settled = true;
+                    break;
+                }
             }
-            assert!(!animator.advance(now + Duration::from_millis(200)));
+            assert!(settled);
             assert_eq!(animator.size(), size(target));
+            assert_eq!(animator.y_offset(), px(0.0));
+            if expanding {
+                assert!(extreme > 300.0 && extreme < 308.0);
+            } else {
+                assert!(extreme < 100.0 && extreme > 92.0);
+                assert!(min_y_offset < -0.5);
+            }
         }
+    }
+
+    #[test]
+    fn spring_interruption_preserves_momentum_without_jumping() {
+        let now = Instant::now();
+        let mut animator = Animator::new(size(100.0), Duration::from_millis(250))
+            .with_animation(CapsuleAnimation::Spring);
+        animator.transition_to(size(400.0), now);
+        for step in 1..=6 {
+            assert!(animator.advance(now + Duration::from_millis(step * 16)));
+        }
+        let displayed = animator.size();
+        let interrupt_at = now + Duration::from_millis(100);
+        animator.transition_to(size(100.0), interrupt_at);
+        let after_interrupt = animator.size();
+        assert!((f32::from(after_interrupt.width) - f32::from(displayed.width)).abs() < 12.0);
+        let mut settled = false;
+        for step in 1..=100 {
+            if !animator.advance(interrupt_at + Duration::from_millis(step * 16)) {
+                settled = true;
+                break;
+            }
+        }
+        assert!(settled);
+        assert_eq!(animator.size(), size(100.0));
+    }
+
+    #[test]
+    fn zero_bounciness_spring_has_no_overshoot() {
+        let now = Instant::now();
+        let mut animator = Animator::new(size(100.0), Duration::from_millis(250))
+            .with_animation(CapsuleAnimation::Spring)
+            .with_spring_bounciness(0.0);
+        animator.transition_to(size(300.0), now);
+        for step in 1..=80 {
+            let running = animator.advance(now + Duration::from_millis(step * 16));
+            assert!(animator.size().width <= px(300.0));
+            assert!(animator.size().height <= px(300.0));
+            if !running {
+                break;
+            }
+        }
+        assert_eq!(animator.size(), size(300.0));
+    }
+
+    #[test]
+    fn staggered_content_opacity_separates_outgoing_and_incoming() {
+        let now = Instant::now();
+        let mut animator = Animator::new(size(100.0), Duration::from_millis(250))
+            .with_animation(CapsuleAnimation::Spring);
+        animator.reveal_content(now);
+        assert_eq!(animator.outgoing_opacity(), 1.0);
+        assert_eq!(animator.incoming_opacity(), 0.0);
+        assert!(animator.advance(now + Duration::from_millis(30)));
+        assert!(animator.outgoing_opacity() < 0.25);
+        assert!(animator.advance(now + Duration::from_millis(120)));
+        assert_eq!(animator.outgoing_opacity(), 0.0);
+        assert!(animator.incoming_opacity() > 0.7);
+        assert!(!animator.advance(now + Duration::from_millis(500)));
+        assert_eq!(animator.outgoing_opacity(), 0.0);
+        assert_eq!(animator.incoming_opacity(), 1.0);
     }
 
     #[test]
@@ -138,9 +215,23 @@ mod tests {
 
     #[test]
     fn spring_bounciness_adjusts_damping() {
-        let (w_low, _) = apple_island_morph_with_bounciness(0.7, true, 0.0);
-        let (w_high, _) = apple_island_morph_with_bounciness(0.7, true, 1.0);
-        assert!(w_high > w_low);
+        let peak = |bounciness: f32| {
+            let now = Instant::now();
+            let mut animator = Animator::new(size(100.0), Duration::from_millis(250))
+                .with_animation(CapsuleAnimation::Spring)
+                .with_spring_bounciness(bounciness);
+            animator.transition_to(size(300.0), now);
+            let mut max_w = 100.0_f32;
+            for step in 1..=90 {
+                let running = animator.advance(now + Duration::from_millis(step * 16));
+                max_w = max_w.max(f32::from(animator.size().width));
+                if !running {
+                    break;
+                }
+            }
+            max_w
+        };
+        assert!(peak(1.0) > peak(0.0));
     }
 
     #[test]

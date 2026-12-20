@@ -150,13 +150,39 @@ impl Capsule {
         let notif = self.module_manager.notification.read(cx);
         let passive_notification =
             current == CapsuleModuleId::Notification && !notif.history && notif.reply.is_none();
-        if self.window_state.current_module != Some(current)
+        let module_changed = self.window_state.current_module != Some(current);
+        if module_changed
             || self.window_state.orb_expanded != orb_expanded
             || self.window_state.notification_popup != passive_notification
         {
             self.window_state.current_module = Some(current);
             self.window_state.orb_expanded = orb_expanded;
             self.window_state.notification_popup = passive_notification;
+            if module_changed {
+                self.module_manager.notification.update(cx, |module, _| {
+                    module.set_active(current == CapsuleModuleId::Notification);
+                });
+                self.module_manager.shelf.update(cx, |module, _| {
+                    module.set_active(current == CapsuleModuleId::Shelf)
+                });
+                self.module_manager
+                    .default_expanded
+                    .update(cx, |module, cx| {
+                        module.set_active(current == CapsuleModuleId::DefaultExpanded, cx);
+                    });
+                self.module_manager.record.update(cx, |module, _| {
+                    module.set_active(current == CapsuleModuleId::Record)
+                });
+                self.module_manager.clipboard.update(cx, |module, _| {
+                    module.set_active(current == CapsuleModuleId::Clipboard);
+                });
+                self.module_manager.appearance.update(cx, |module, _| {
+                    module.set_active(current == CapsuleModuleId::Themes);
+                });
+                self.module_manager.dashboard.update(cx, |dashboard, cx| {
+                    dashboard.set_active(current == CapsuleModuleId::Dashboard, cx);
+                });
+            }
             let keyboard = match current {
                 CapsuleModuleId::Default
                 | CapsuleModuleId::DefaultExpanded
@@ -246,9 +272,14 @@ impl Capsule {
             window.resize(maximum);
         }
 
+        let region_size = if self.animator.animating() {
+            self.animator.target()
+        } else {
+            self.animator.size()
+        };
         let region = visible_bounds(
             window.viewport_size(),
-            self.animator.size(),
+            region_size,
             px(margin),
             &self.location,
         );
@@ -276,31 +307,6 @@ impl Capsule {
                 .map(|visual| visual.bounds),
         );
 
-        self.module_manager.notification.update(cx, |module, _| {
-            module.set_active(current == CapsuleModuleId::Notification);
-        });
-
-        self.module_manager.shelf.update(cx, |module, _| {
-            module.set_active(current == CapsuleModuleId::Shelf)
-        });
-
-        self.module_manager
-            .default_expanded
-            .update(cx, |module, cx| {
-                module.set_active(current == CapsuleModuleId::DefaultExpanded, cx);
-            });
-        self.module_manager.record.update(cx, |module, _| {
-            module.set_active(current == CapsuleModuleId::Record)
-        });
-        self.module_manager.clipboard.update(cx, |module, _| {
-            module.set_active(current == CapsuleModuleId::Clipboard);
-        });
-        self.module_manager.appearance.update(cx, |module, _| {
-            module.set_active(current == CapsuleModuleId::Themes);
-        });
-        self.module_manager.dashboard.update(cx, |dashboard, cx| {
-            dashboard.set_active(current == CapsuleModuleId::Dashboard, cx);
-        });
         if self.window_state.region.as_ref() != Some(&regions) {
             window.set_input_region(Some(&regions));
             self.window_state.region = Some(regions);

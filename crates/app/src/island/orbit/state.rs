@@ -56,6 +56,10 @@ impl OrbExpanded {
         self.animator.set_animation(animation);
     }
 
+    fn set_bounciness(&mut self, bounciness: f32) {
+        self.animator.set_spring_bounciness(bounciness);
+    }
+
     fn set_squash_stretch(&mut self, squash_stretch: bool) {
         self.animator.set_squash_stretch(squash_stretch);
     }
@@ -171,6 +175,13 @@ impl State {
         self.recording.set_animation(animation);
         self.expanded.set_animation(animation);
         self.power_expanded.set_animation(animation);
+    }
+
+    pub fn set_bounciness(&mut self, bounciness: f32) {
+        self.shelf.set_bounciness(bounciness);
+        self.recording.set_bounciness(bounciness);
+        self.expanded.set_bounciness(bounciness);
+        self.power_expanded.set_bounciness(bounciness);
     }
 
     pub fn set_motion_options(

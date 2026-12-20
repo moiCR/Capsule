@@ -170,6 +170,10 @@ impl Orbit {
             .set_motion_options(stagger, squash_stretch, reduced_motion);
     }
 
+    pub fn set_spring_bounciness(&mut self, bounciness: f32) {
+        self.state.set_bounciness(bounciness);
+    }
+
     pub fn configure(
         &mut self,
         orbits: services::config::ui_config::OrbitConfig,
@@ -369,6 +373,10 @@ impl Preview {
     ) {
         self.state
             .set_motion_options(stagger, squash_stretch, reduced_motion);
+    }
+
+    pub fn set_spring_bounciness(&mut self, bounciness: f32) {
+        self.state.set_bounciness(bounciness);
     }
 
     pub fn transition(

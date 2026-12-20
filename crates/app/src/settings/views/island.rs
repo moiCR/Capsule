@@ -95,6 +95,8 @@ impl IslandView {
             ui.squash_stretch,
             ui.reduced_motion,
         );
+        self.orbit_preview
+            .set_spring_bounciness(ui.spring_bounciness);
         self.orbit_preview.transition(
             ui.orbits,
             ui.capsule_animation,
@@ -306,7 +308,29 @@ impl SettingsView for IslandView {
         let size = self.motion_preview.size();
         let width = 250.0 + (f32::from(size.width) - 72.0) * 1.875;
         let base_height = config.ui.idle_height.max(40.0);
-        let height = base_height + (f32::from(size.height) - 22.0);
+        let height = (base_height + (f32::from(size.height) - 22.0)).max(1.0);
+        let preview_size = |s: gpui::Size<gpui::Pixels>| {
+            (
+                (250.0 + (f32::from(s.width) - 72.0) * 1.875).max(1.0),
+                (base_height + (f32::from(s.height) - 22.0)).max(1.0),
+            )
+        };
+        let effective_preview_radius = |s: gpui::Size<gpui::Pixels>| {
+            let (pw, ph) = preview_size(s);
+            radius.max(0.0).min(pw * 0.5).min(ph * 0.5)
+        };
+        let start_r = effective_preview_radius(self.motion_preview.start());
+        let target_r = effective_preview_radius(self.motion_preview.target());
+        let preview_radius = (start_r + (target_r - start_r) * self.motion_preview.morph_ratio())
+            .min(width * 0.5)
+            .min(height * 0.5)
+            .max(0.0);
+        let preview_y_offset = if concave || margin <= 0.0 {
+            0.0
+        } else {
+            f32::from(self.motion_preview.y_offset())
+        };
+        let effective_margin = (margin + preview_y_offset).max(0.0);
 
         div()
             .flex()
@@ -795,10 +819,15 @@ impl SettingsView for IslandView {
                                     .relative()
                                     .w(px(width))
                                     .h(px(height))
-                                    .mt(px(8.0 + margin))
-                                    .when(bottom, |s| s.mt_0().mb(px(8.0 + margin)))
+                                    .mt(px(8.0 + effective_margin))
+                                    .when(bottom, |s| s.mt_0().mb(px(8.0 + effective_margin)))
                                     .child(silhouette(
-                                        concave, bottom, width, height, radius, &theme,
+                                        concave,
+                                        bottom,
+                                        width,
+                                        height,
+                                        if concave { radius } else { preview_radius },
+                                        &theme,
                                     ))
                                     .child(self.orbit_preview.render(
                                         gpui::size(px(width), px(height)),

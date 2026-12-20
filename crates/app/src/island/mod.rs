@@ -21,7 +21,6 @@ pub enum CapsuleLocation {
 struct OutgoingContent {
     view: AnyView,
     size: gpui::Size<gpui::Pixels>,
-    scale: f32,
     opacity: f32,
 }
 
@@ -52,11 +51,66 @@ impl Capsule {
 impl Render for Capsule {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let size = self.animator.size();
-        let content_progress = self.animator.content_progress();
+        let start = self.animator.start();
+        let target = self.animator.target();
+        let morph_ratio = self.animator.morph_ratio();
+        let animating_size = self.animator.is_size_animating();
+        let expanding = self.animator.is_expanding();
+        let outgoing_opacity = self.animator.outgoing_opacity();
+        let incoming_opacity = if self.outgoing_content.is_some() {
+            self.animator.incoming_opacity()
+        } else {
+            1.0
+        };
+        let slide = self.animator.content_slide_offset();
         let theme = cx.global::<ui::theme::Theme>().clone();
         let concave = self.window_state.style == services::CapsuleStyle::Concave;
         let bottom = matches!(self.location, CapsuleLocation::BOTTOM);
+        let effective_radius = |s: gpui::Size<gpui::Pixels>| {
+            self.window_state
+                .radius
+                .max(0.0)
+                .min(f32::from(s.width) * 0.5)
+                .min(f32::from(s.height) * 0.5)
+        };
+        let start_r = effective_radius(start);
+        let target_r = effective_radius(target);
+        let current_r = (start_r + (target_r - start_r) * morph_ratio)
+            .min(f32::from(size.width) * 0.5)
+            .min(f32::from(size.height) * 0.5)
+            .max(0.0);
         let (radius, _) = widgets::style::concave_radii(size, self.window_state.radius);
+        let y_offset = if concave || self.window_state.margin <= 0.0 {
+            gpui::px(0.0)
+        } else {
+            self.animator.y_offset()
+        };
+        let effective_margin = (gpui::px(self.window_state.margin) + y_offset).max(gpui::px(0.0));
+        let content_size = if animating_size { target } else { size };
+        let overshoot_y = (size.height - content_size.height).max(gpui::px(0.0)) * 0.5;
+        let content_element = div()
+            .id("capsule-module-content")
+            .when(animating_size, |s| {
+                s.absolute()
+                    .left((size.width - content_size.width) * 0.5)
+                    .when(expanding, |s| {
+                        s.when(bottom, |s| s.bottom(overshoot_y + slide))
+                            .when(!bottom, |s| s.top(overshoot_y + slide))
+                    })
+                    .when(!expanding, |s| {
+                        s.top((size.height - content_size.height) * 0.5)
+                    })
+            })
+            .when(!animating_size, |s| {
+                s.relative().top(gpui::px(0.0)).left(gpui::px(0.0))
+            })
+            .w(content_size.width)
+            .h(content_size.height)
+            .occlude()
+            .on_drop(cx.listener(Self::drop_on_shelf))
+            .on_drop(cx.listener(Self::drop_shelf_file))
+            .opacity(incoming_opacity)
+            .child(self.module_manager.current());
         let container = div()
             .id("capsule-drop-target")
             .relative()
@@ -82,7 +136,7 @@ impl Render for Capsule {
             .flex_shrink_0()
             .overflow_hidden()
             .when(!concave, |s| {
-                s.rounded(gpui::px(self.window_state.radius))
+                s.rounded(gpui::px(current_r))
                     .bg(widgets::style::background(&theme))
             })
             .when(concave, |s| {
@@ -95,43 +149,38 @@ impl Render for Capsule {
             })
             .font_family(theme.font_family())
             .text_color(theme.foreground())
-            .when_some(self.outgoing_content.as_ref(), |s, outgoing| {
-                s.child(
-                    div()
-                        .id("capsule-outgoing-content")
-                        .absolute()
-                        .top((size.height - outgoing.size.height * outgoing.scale) * 0.5)
-                        .left((size.width - outgoing.size.width * outgoing.scale) * 0.5)
-                        .w(outgoing.size.width * outgoing.scale)
-                        .h(outgoing.size.height * outgoing.scale)
-                        .opacity(outgoing.opacity * (1.0 - content_progress))
-                        .capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
-                        .capture_any_mouse_up(|_, _, cx| {
-                            if !cx.has_active_drag() {
-                                cx.stop_propagation();
-                            }
-                        })
-                        .child(outgoing.view.clone()),
-                )
-            })
-            .child(
-                div()
-                    .id("capsule-module-content")
-                    .relative()
-                    .top(size.height * (1.0 - self.animator.content_scale()) * 0.5)
-                    .left(size.width * (1.0 - self.animator.content_scale()) * 0.5)
-                    .w(size.width * self.animator.content_scale())
-                    .h(size.height * self.animator.content_scale())
-                    .occlude()
-                    .on_drop(cx.listener(Self::drop_on_shelf))
-                    .on_drop(cx.listener(Self::drop_shelf_file))
-                    .opacity(if self.outgoing_content.is_some() {
-                        content_progress
-                    } else {
-                        1.0
-                    })
-                    .child(self.module_manager.current()),
-            );
+            .when_some(
+                self.outgoing_content
+                    .as_ref()
+                    .filter(|_| outgoing_opacity > 0.001),
+                |s, outgoing| {
+                    let compact_outgoing = outgoing.size.height <= target.height;
+                    s.child(
+                        div()
+                            .id("capsule-outgoing-content")
+                            .absolute()
+                            .left((size.width - outgoing.size.width) * 0.5)
+                            .when(compact_outgoing, |s| {
+                                s.top((size.height - outgoing.size.height) * 0.5)
+                            })
+                            .when(!compact_outgoing, |s| {
+                                s.when(bottom, |s| s.bottom(gpui::px(0.0)))
+                                    .when(!bottom, |s| s.top(gpui::px(0.0)))
+                            })
+                            .w(outgoing.size.width)
+                            .h(outgoing.size.height)
+                            .opacity(outgoing.opacity * outgoing_opacity)
+                            .capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
+                            .capture_any_mouse_up(|_, _, cx| {
+                                if !cx.has_active_drag() {
+                                    cx.stop_propagation();
+                                }
+                            })
+                            .child(outgoing.view.clone()),
+                    )
+                },
+            )
+            .child(content_element);
         let container = div()
             .relative()
             .w(size.width)
@@ -154,7 +203,7 @@ impl Render for Capsule {
                         window_state::visible_bounds(
                             window.viewport_size(),
                             size,
-                            gpui::px(self.window_state.margin),
+                            effective_margin,
                             &self.location,
                         ),
                         gpui::px(cx.global::<services::AppState>().config.get().ui.gap),
@@ -181,11 +230,8 @@ impl Render for Capsule {
             .flex_col()
             .items_center();
         match self.location {
-            CapsuleLocation::TOP => root.pt(gpui::px(self.window_state.margin)).child(container),
-            CapsuleLocation::BOTTOM => root
-                .justify_end()
-                .pb(gpui::px(self.window_state.margin))
-                .child(container),
+            CapsuleLocation::TOP => root.pt(effective_margin).child(container),
+            CapsuleLocation::BOTTOM => root.justify_end().pb(effective_margin).child(container),
         }
     }
 }

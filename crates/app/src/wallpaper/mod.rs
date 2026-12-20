@@ -178,7 +178,9 @@ impl Wallpaper {
                         .timer(Duration::from_millis(150))
                         .await;
                     let still_current = this
-                        .read_with(cx, |wallpaper, _| wallpaper.animator.current.as_ref() == Some(&prev))
+                        .read_with(cx, |wallpaper, _| {
+                            wallpaper.animator.current.as_ref() == Some(&prev)
+                        })
                         .unwrap_or(false);
                     if still_current {
                         services::log_info!(

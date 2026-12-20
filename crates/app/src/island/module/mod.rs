@@ -331,6 +331,7 @@ impl Capsule {
                 ui_config.squash_stretch,
                 ui_config.reduced_motion,
             );
+            orbit.set_spring_bounciness(ui_config.spring_bounciness);
             orbit.configure(
                 ui_config.orbits,
                 ui_config.capsule_animation,
@@ -375,6 +376,7 @@ impl Capsule {
         self.animator.set_reduced_motion(ui.reduced_motion);
         self.orbit.update(cx, |orbit, _| {
             orbit.set_motion_options(ui.stagger_animation, ui.squash_stretch, ui.reduced_motion);
+            orbit.set_spring_bounciness(ui.spring_bounciness);
             orbit.configure(ui.orbits, ui.capsule_animation, duration);
         });
     }
@@ -444,9 +446,8 @@ impl Capsule {
         .then(|| super::OutgoingContent {
             view: self.module_manager.current(),
             size: self.animator.size(),
-            scale: self.animator.content_scale(),
             opacity: if self.outgoing_content.is_some() {
-                self.animator.content_progress()
+                self.animator.incoming_opacity()
             } else {
                 1.0
             },
@@ -558,8 +559,8 @@ impl Capsule {
             self.animator.reveal_content(now);
         }
         self.animator.transition_to(target, now);
-        let animating = self.animator.advance(Instant::now());
-        if self.animator.content_progress() >= 1.0 {
+        let animating = self.animator.animating();
+        if self.animator.outgoing_opacity() <= 0.001 && self.animator.content_progress() >= 1.0 {
             self.outgoing_content = None;
         }
         self.sync_window(cx);
@@ -583,16 +584,14 @@ impl Capsule {
                 if window.window_handle() != capsule.window_state.handle {
                     return;
                 }
-                let previous_size = capsule.animator.size();
                 let now = Instant::now();
-                let orbits_were_running = capsule.orbit.read(cx).animating();
                 let orbits_running = capsule.orbit.update(cx, |orbit, _| orbit.advance(now));
                 let running = capsule.animator.advance(now) || orbits_running;
-                if capsule.animator.content_progress() >= 1.0 {
+                if capsule.animator.outgoing_opacity() <= 0.001 {
                     capsule.outgoing_content = None;
                 }
                 capsule.animation_frame_pending = running;
-                if previous_size != capsule.animator.size() || orbits_were_running {
+                if !running {
                     capsule.apply_window_geometry(window, cx);
                 }
                 cx.notify();
