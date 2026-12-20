@@ -189,10 +189,6 @@ impl Orbit {
         self.state.advance(now)
     }
 
-    pub fn animating(&self) -> bool {
-        self.state.animating()
-    }
-
     pub fn expanded(&self) -> bool {
         self.state.expanded.open || self.state.power_expanded.open
     }

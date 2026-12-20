@@ -272,6 +272,7 @@ impl State {
         self.power_expanded.animator.advance(now) || usage || shelf || recording
     }
 
+    #[cfg(test)]
     pub fn animating(&self) -> bool {
         self.shelf.animating()
             || self.recording.animating()
