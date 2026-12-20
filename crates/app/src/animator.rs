@@ -112,7 +112,7 @@ pub fn spring_eval(t: f32, zeta: f32) -> f32 {
     }
     let zeta = zeta.clamp(0.4, 2.0);
     if zeta >= 0.9999 {
-        let omega = 6.0;
+        let omega = 6.0_f32;
         let norm = 1.0 - (1.0 + omega) * (-omega).exp();
         return (1.0 - (1.0 + omega * t) * (-omega * t).exp()) / norm;
     }
