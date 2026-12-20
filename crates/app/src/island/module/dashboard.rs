@@ -502,14 +502,29 @@ impl Render for DashboardModule {
             .text_size(px(14.0))
             .text_color(theme.foreground());
 
-        if progress < 1.0 {
+        let ui = &cx.global::<AppState>().config.get().ui;
+        let blur_enabled =
+            !ui.reduced_motion && ui.content_transition == services::ContentTransition::FadeScale;
+        let home_u = (progress / 0.38).clamp(0.0, 1.0);
+        let home_opacity = 1.0 - (home_u * home_u * (3.0 - 2.0 * home_u));
+        let home_blur = if blur_enabled { home_u * 8.0 } else { 0.0 };
+        let sub_u = ((progress - 0.32) / 0.68).clamp(0.0, 1.0);
+        let sub_opacity = 1.0 - (1.0 - sub_u).powi(3);
+        let sub_blur = if blur_enabled {
+            (1.0 - sub_u) * 8.0
+        } else {
+            0.0
+        };
+
+        if home_opacity > 0.005 {
             root = root.child(
                 div()
                     .id("island-dash-home-wrap")
                     .absolute()
                     .inset_0()
                     .top(px(-progress * 8.0))
-                    .opacity(1.0 - progress)
+                    .opacity(home_opacity)
+                    .when(home_blur > 0.05, |s| s.blur(px(home_blur)))
                     .when(progress > 0.0, |s| {
                         s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     })
@@ -518,14 +533,17 @@ impl Render for DashboardModule {
         }
 
         if let Some(subview) = self.overlay_view.clone() {
-            let offset_y = (1.0 - progress) * 10.0;
+            let offset_y = (1.0 - sub_opacity) * 10.0;
             let content = widgets::details::render_subview(self, &subview, &theme, cx);
             let overlay = div()
                 .id("island-dash-subview")
                 .absolute()
                 .inset_0()
                 .top(px(offset_y))
-                .opacity(progress)
+                .opacity(sub_opacity)
+                .when(sub_blur > 0.05 && sub_opacity > 0.005, |s| {
+                    s.blur(px(sub_blur))
+                })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
                     cx.stop_propagation();
                 })

@@ -35,7 +35,7 @@ mod tests {
             let mut extreme = start;
             let mut min_y_offset = 0.0_f32;
             let mut settled = false;
-            for step in 1..=75 {
+            for step in 1..=100 {
                 let running = animator.advance(now + Duration::from_millis(step * 16));
                 let w = f32::from(animator.size().width);
                 let y = f32::from(animator.y_offset());
@@ -54,12 +54,65 @@ mod tests {
             assert_eq!(animator.size(), size(target));
             assert_eq!(animator.y_offset(), px(0.0));
             if expanding {
-                assert!(extreme > 300.0 && extreme < 308.0);
+                assert!(extreme > 301.0 && extreme < 306.0);
             } else {
-                assert!(extreme < 100.0 && extreme > 92.0);
-                assert!(min_y_offset < -0.5);
+                assert!(extreme < 99.5 && extreme > 96.0);
+                assert!(min_y_offset < -0.8 && min_y_offset > -3.0);
             }
         }
+    }
+
+    #[test]
+    fn large_collapse_never_crushes_compact_pill_height() {
+        let simulate_collapse = |start: Size<Pixels>, target: Size<Pixels>, bounciness: f32| {
+            let now = Instant::now();
+            let mut animator = Animator::new(start, Duration::from_millis(250))
+                .with_animation(CapsuleAnimation::Spring)
+                .with_spring_bounciness(bounciness);
+            animator.transition_to(target, now);
+            let mut min_w = f32::from(start.width);
+            let mut min_h = f32::from(start.height);
+            let mut min_y = 0.0_f32;
+            for step in 1..=120 {
+                let running = animator.advance(now + Duration::from_millis(step * 16));
+                min_w = min_w.min(f32::from(animator.size().width));
+                min_h = min_h.min(f32::from(animator.size().height));
+                min_y = min_y.min(f32::from(animator.y_offset()));
+                if !running {
+                    break;
+                }
+            }
+            (min_w, min_h, min_y)
+        };
+
+        let dash_start = Size {
+            width: px(560.0),
+            height: px(426.0),
+        };
+        let idle_target = Size {
+            width: px(250.0),
+            height: px(40.0),
+        };
+        let orb_start = Size {
+            width: px(220.0),
+            height: px(176.0),
+        };
+        let orb_target = size(26.0);
+
+        let (idle_w, idle_h, idle_y) = simulate_collapse(dash_start, idle_target, 0.55);
+        assert!(idle_h >= 38.5);
+        assert!(idle_w >= 244.0);
+        assert!(idle_y > -2.5);
+
+        let (orb_w, orb_h, _) = simulate_collapse(orb_start, orb_target, 0.55);
+        assert!(orb_w >= 25.0);
+        assert!(orb_h >= 25.0);
+
+        let (_, idle_h_max, _) = simulate_collapse(dash_start, idle_target, 1.0);
+        assert!(idle_h_max >= 37.5);
+
+        let (orb_w_max, _, _) = simulate_collapse(orb_start, orb_target, 1.0);
+        assert!(orb_w_max >= 24.5);
     }
 
     #[test]
@@ -110,17 +163,72 @@ mod tests {
         let now = Instant::now();
         let mut animator = Animator::new(size(100.0), Duration::from_millis(250))
             .with_animation(CapsuleAnimation::Spring);
+        animator.transition_to(size(300.0), now);
         animator.reveal_content(now);
         assert_eq!(animator.outgoing_opacity(), 1.0);
         assert_eq!(animator.incoming_opacity(), 0.0);
-        assert!(animator.advance(now + Duration::from_millis(30)));
-        assert!(animator.outgoing_opacity() < 0.25);
-        assert!(animator.advance(now + Duration::from_millis(120)));
+        assert!(animator.advance(now + Duration::from_millis(40)));
+        assert!(animator.outgoing_opacity() < 0.7 && animator.outgoing_opacity() > 0.0);
+        assert!(animator.outgoing_blur() > 0.0);
+        assert_eq!(animator.incoming_opacity(), 0.0);
+        assert!(animator.advance(now + Duration::from_millis(90)));
         assert_eq!(animator.outgoing_opacity(), 0.0);
-        assert!(animator.incoming_opacity() > 0.7);
-        assert!(!animator.advance(now + Duration::from_millis(500)));
+        assert!(animator.incoming_opacity() > 0.0);
+        assert!(animator.incoming_blur() > 0.0);
+        assert!(animator.advance(now + Duration::from_millis(500)));
         assert_eq!(animator.outgoing_opacity(), 0.0);
         assert_eq!(animator.incoming_opacity(), 1.0);
+        assert_eq!(animator.incoming_blur(), 0.0);
+    }
+
+    #[test]
+    fn collapse_delays_incoming_until_pill_contracts_and_blurs_cleanly() {
+        let now = Instant::now();
+        let mut animator = Animator::new(size(300.0), Duration::from_millis(250))
+            .with_animation(CapsuleAnimation::Spring);
+        animator.transition_to(size(100.0), now);
+        animator.reveal_content(now);
+        assert!(animator.advance(now + Duration::from_millis(40)));
+        assert!(animator.outgoing_blur() > 0.0);
+        assert_eq!(animator.incoming_opacity(), 0.0);
+        assert!(animator.advance(now + Duration::from_millis(160)));
+        assert_eq!(animator.outgoing_opacity(), 0.0);
+        assert_eq!(animator.incoming_opacity(), 0.0);
+        assert!(animator.advance(now + Duration::from_millis(220)));
+        assert!(animator.incoming_opacity() > 0.0);
+        assert!(animator.incoming_blur() > 0.0);
+        for step in 1..=100 {
+            if !animator.advance(now + Duration::from_millis(220 + step * 16)) {
+                break;
+            }
+        }
+        assert_eq!(animator.incoming_opacity(), 1.0);
+        assert_eq!(animator.incoming_blur(), 0.0);
+        assert_eq!(animator.outgoing_blur(), 0.0);
+    }
+
+    #[test]
+    fn fade_and_reduced_motion_disable_content_blur() {
+        let now = Instant::now();
+        let mut fade = Animator::new(size(100.0), Duration::from_millis(250))
+            .with_animation(CapsuleAnimation::Spring)
+            .with_content_transition(ContentTransition::Fade);
+        fade.transition_to(size(300.0), now);
+        fade.reveal_content(now);
+        fade.advance(now + Duration::from_millis(40));
+        assert_eq!(fade.outgoing_blur(), 0.0);
+        fade.advance(now + Duration::from_millis(120));
+        assert_eq!(fade.incoming_blur(), 0.0);
+
+        let mut reduced = Animator::new(size(100.0), Duration::from_millis(250))
+            .with_animation(CapsuleAnimation::Spring)
+            .with_reduced_motion(true);
+        reduced.transition_to(size(300.0), now);
+        reduced.reveal_content(now);
+        reduced.advance(now + Duration::from_millis(15));
+        assert_eq!(reduced.outgoing_blur(), 0.0);
+        reduced.advance(now + Duration::from_millis(30));
+        assert_eq!(reduced.incoming_blur(), 0.0);
     }
 
     #[test]

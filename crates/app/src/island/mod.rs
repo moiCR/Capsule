@@ -57,10 +57,16 @@ impl Render for Capsule {
         let animating_size = self.animator.is_size_animating();
         let expanding = self.animator.is_expanding();
         let outgoing_opacity = self.animator.outgoing_opacity();
+        let outgoing_blur = self.animator.outgoing_blur();
         let incoming_opacity = if self.outgoing_content.is_some() {
             self.animator.incoming_opacity()
         } else {
             1.0
+        };
+        let incoming_blur = if self.outgoing_content.is_some() {
+            self.animator.incoming_blur()
+        } else {
+            0.0
         };
         let slide = self.animator.content_slide_offset();
         let theme = cx.global::<ui::theme::Theme>().clone();
@@ -88,6 +94,8 @@ impl Render for Capsule {
         let effective_margin = (gpui::px(self.window_state.margin) + y_offset).max(gpui::px(0.0));
         let content_size = if animating_size { target } else { size };
         let overshoot_y = (size.height - content_size.height).max(gpui::px(0.0)) * 0.5;
+        let collapse_offset =
+            ((size.height - content_size.height) * 0.5).clamp(gpui::px(-6.0), gpui::px(10.0));
         let content_element = div()
             .id("capsule-module-content")
             .when(animating_size, |s| {
@@ -98,7 +106,8 @@ impl Render for Capsule {
                             .when(!bottom, |s| s.top(overshoot_y + slide))
                     })
                     .when(!expanding, |s| {
-                        s.top((size.height - content_size.height) * 0.5)
+                        s.when(bottom, |s| s.bottom(collapse_offset))
+                            .when(!bottom, |s| s.top(collapse_offset))
                     })
             })
             .when(!animating_size, |s| {
@@ -110,6 +119,9 @@ impl Render for Capsule {
             .on_drop(cx.listener(Self::drop_on_shelf))
             .on_drop(cx.listener(Self::drop_shelf_file))
             .opacity(incoming_opacity)
+            .when(incoming_blur > 0.05 && incoming_opacity > 0.005, |s| {
+                s.blur(gpui::px(incoming_blur))
+            })
             .child(self.module_manager.current());
         let container = div()
             .id("capsule-drop-target")
@@ -152,24 +164,29 @@ impl Render for Capsule {
             .when_some(
                 self.outgoing_content
                     .as_ref()
-                    .filter(|_| outgoing_opacity > 0.001),
+                    .filter(|_| outgoing_opacity > 0.005),
                 |s, outgoing| {
                     let compact_outgoing = outgoing.size.height <= target.height;
+                    let compact_offset = ((size.height - outgoing.size.height) * 0.5)
+                        .clamp(gpui::px(0.0), gpui::px(12.0));
+                    let pull = gpui::px((1.0 - outgoing_opacity) * 14.0);
                     s.child(
                         div()
                             .id("capsule-outgoing-content")
                             .absolute()
                             .left((size.width - outgoing.size.width) * 0.5)
                             .when(compact_outgoing, |s| {
-                                s.top((size.height - outgoing.size.height) * 0.5)
+                                s.when(bottom, |s| s.bottom(compact_offset))
+                                    .when(!bottom, |s| s.top(compact_offset))
                             })
                             .when(!compact_outgoing, |s| {
-                                s.when(bottom, |s| s.bottom(gpui::px(0.0)))
-                                    .when(!bottom, |s| s.top(gpui::px(0.0)))
+                                s.when(bottom, |s| s.bottom(-pull))
+                                    .when(!bottom, |s| s.top(-pull))
                             })
                             .w(outgoing.size.width)
                             .h(outgoing.size.height)
                             .opacity(outgoing.opacity * outgoing_opacity)
+                            .when(outgoing_blur > 0.05, |s| s.blur(gpui::px(outgoing_blur)))
                             .capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                             .capture_any_mouse_up(|_, _, cx| {
                                 if !cx.has_active_drag() {

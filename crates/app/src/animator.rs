@@ -96,11 +96,55 @@ impl SpringAxis {
 }
 
 fn spring_damping_ratio(bounciness: f32) -> f32 {
-    1.0 - bounciness.clamp(0.0, 1.0) * 0.32
+    1.0 - bounciness.clamp(0.0, 1.0) * 0.36
+}
+
+fn zeta_for_max_overshoot(max_frac: f32) -> f32 {
+    if max_frac <= 0.0001 {
+        return 1.0;
+    }
+    if max_frac >= 0.30 {
+        return 0.35;
+    }
+    let k = -max_frac.ln() / std::f32::consts::PI;
+    k / (1.0 + k * k).sqrt()
+}
+
+fn axis_spring_zeta(start: f32, target: f32, bounciness: f32, expanding: bool) -> f32 {
+    let b = bounciness.clamp(0.0, 1.0);
+    if b <= 0.001 {
+        return 1.0;
+    }
+    let base_zeta = spring_damping_ratio(b);
+    let base = if expanding {
+        base_zeta
+    } else {
+        (base_zeta + 0.04 * b).min(1.0)
+    };
+    let delta = (target - start).abs();
+    let ratio = delta / target.max(1.0);
+    if ratio <= 0.0001 {
+        return base;
+    }
+    let max_rel_target = if expanding { 0.032 } else { 0.036 } * b.powf(1.15);
+    let min_zeta = zeta_for_max_overshoot(max_rel_target / ratio);
+    base.max(min_zeta).min(1.0)
 }
 
 fn spring_response_secs(duration: Duration) -> f32 {
-    (duration.as_secs_f32() * 1.45).clamp(0.16, 1.2)
+    (duration.as_secs_f32() * 1.78).clamp(0.18, 1.35)
+}
+
+fn smoothstep(u: f32) -> f32 {
+    u * u * (3.0 - 2.0 * u)
+}
+
+fn ease_out_quad(u: f32) -> f32 {
+    1.0 - (1.0 - u) * (1.0 - u)
+}
+
+fn ease_out_cubic(u: f32) -> f32 {
+    1.0 - (1.0 - u).powi(3)
 }
 
 pub fn spring_eval(t: f32, zeta: f32) -> f32 {
@@ -137,11 +181,15 @@ pub fn apple_island_morph_with_bounciness(t: f32, expanding: bool, bounciness: f
     if t >= 1.0 {
         return (1.0, 1.0);
     }
-    let base_zeta = spring_damping_ratio(bounciness);
+    let b = bounciness.clamp(0.0, 1.0);
+    let base_zeta = spring_damping_ratio(b);
     let (zeta_w, zeta_h) = if expanding {
-        (base_zeta, (base_zeta + 0.03).min(1.0))
+        (base_zeta, (base_zeta + 0.02 * b).min(1.0))
     } else {
-        ((base_zeta - 0.02).max(0.64), base_zeta)
+        (
+            (base_zeta + 0.04 * b).min(1.0),
+            (base_zeta + 0.07 * b).min(1.0),
+        )
     };
     let (uw, uh) = if expanding {
         (t.powf(0.96), t.powf(1.03))
@@ -243,6 +291,7 @@ pub struct Animator {
     spring_expanding: bool,
     content_started_at: Option<Instant>,
     content_duration: Duration,
+    content_raw: f32,
     content_progress: f32,
 }
 
@@ -267,6 +316,7 @@ impl Animator {
             spring_expanding: true,
             content_started_at: None,
             content_duration: Duration::from_millis(240),
+            content_raw: 1.0,
             content_progress: 1.0,
         }
     }
@@ -365,7 +415,8 @@ impl Animator {
     }
 
     pub fn is_expanding(&self) -> bool {
-        self.target.width > self.start.width || self.target.height > self.start.height
+        f32::from(self.target.width) * f32::from(self.target.height)
+            >= f32::from(self.start.width) * f32::from(self.start.height)
     }
 
     pub fn y_offset(&self) -> Pixels {
@@ -401,11 +452,16 @@ impl Animator {
             self.advance_size(now);
         }
         if self.target == target {
+            if !self.is_size_animating() {
+                self.spring_expanding = true;
+            }
             return;
         }
         let was_animating = self.started_at.is_some();
         let prev_h = f32::from(self.current.height);
-        let expanding = target.width > self.current.width || target.height > self.current.height;
+        let target_area = f32::from(target.width) * f32::from(target.height);
+        let current_area = f32::from(self.current.width) * f32::from(self.current.height);
+        let expanding = target_area >= current_area;
         self.start = self.current;
         self.target = target;
         self.spring_expanding = expanding;
@@ -430,12 +486,17 @@ impl Animator {
         self.spring_y.set_target(0.0);
 
         if self.animation == CapsuleAnimation::Spring {
-            let dh = f32::from(target.height) - prev_h;
-            let mag = (dh.abs() / 160.0).clamp(0.35, 1.0);
-            if dh < -12.0 {
-                self.spring_y.impulse(-110.0 * mag);
-            } else if dh > 12.0 {
-                self.spring_y.impulse(42.0 * mag);
+            self.spring_y.velocity *= 0.25;
+            let b = self.spring_bounciness.clamp(0.0, 1.0);
+            if b > 0.01 {
+                let dh = f32::from(target.height) - prev_h;
+                let mag = (dh.abs() / 160.0).clamp(0.35, 1.0);
+                let scale = 0.3 + 0.7 * b;
+                if dh < -12.0 {
+                    self.spring_y.impulse(-62.0 * mag * scale);
+                } else if dh > 12.0 {
+                    self.spring_y.impulse(22.0 * mag * scale);
+                }
             }
         }
 
@@ -450,19 +511,67 @@ impl Animator {
     }
 
     pub fn outgoing_opacity(&self) -> f32 {
-        if self.content_started_at.is_none() || self.content_progress >= 1.0 {
+        if self.content_started_at.is_none() || self.content_raw >= 1.0 {
             return 0.0;
         }
-        let u = (self.content_progress / 0.28).clamp(0.0, 1.0);
-        1.0 - (u * u * (3.0 - 2.0 * u))
+        let end = if self.reduced_motion {
+            0.35
+        } else if self.spring_expanding {
+            0.22
+        } else {
+            0.28
+        };
+        let u = (self.content_raw / end).clamp(0.0, 1.0);
+        1.0 - smoothstep(u)
     }
 
     pub fn incoming_opacity(&self) -> f32 {
-        if self.content_started_at.is_none() || self.content_progress >= 1.0 {
+        if self.content_started_at.is_none() || self.content_raw >= 1.0 {
             return 1.0;
         }
-        let u = ((self.content_progress - 0.14) / 0.58).clamp(0.0, 1.0);
-        1.0 - (1.0 - u).powi(3)
+        let (start, span) = if self.reduced_motion {
+            (0.30, 0.70)
+        } else if self.spring_expanding {
+            (0.20, 0.65)
+        } else {
+            (0.52, 0.44)
+        };
+        let u = ((self.content_raw - start) / span).clamp(0.0, 1.0);
+        ease_out_cubic(u)
+    }
+
+    pub fn outgoing_blur(&self) -> f32 {
+        if self.reduced_motion
+            || self.content_transition == ContentTransition::Fade
+            || self.content_started_at.is_none()
+            || self.content_raw >= 1.0
+        {
+            return 0.0;
+        }
+        if self.spring_expanding {
+            let u = (self.content_raw / 0.22).clamp(0.0, 1.0);
+            u.powf(1.2) * 10.0
+        } else {
+            let u = (self.content_raw / 0.28).clamp(0.0, 1.0);
+            u.powf(1.1) * 16.0
+        }
+    }
+
+    pub fn incoming_blur(&self) -> f32 {
+        if self.reduced_motion
+            || self.content_transition == ContentTransition::Fade
+            || self.content_started_at.is_none()
+            || self.content_raw >= 1.0
+        {
+            return 0.0;
+        }
+        let (start, span, max_blur) = if self.spring_expanding {
+            (0.20, 0.65, 14.0)
+        } else {
+            (0.52, 0.44, 8.0)
+        };
+        let u = ((self.content_raw - start) / span).clamp(0.0, 1.0);
+        (1.0 - ease_out_quad(u)) * max_blur
     }
 
     pub fn content_slide_offset(&self) -> Pixels {
@@ -472,7 +581,7 @@ impl Animator {
         {
             return px(0.0);
         }
-        px((1.0 - self.incoming_opacity()) * 6.0)
+        px(-(1.0 - self.incoming_opacity()) * 12.0)
     }
 
     pub fn content_scale(&self) -> f32 {
@@ -487,6 +596,7 @@ impl Animator {
 
     pub fn reveal_content(&mut self, now: Instant) {
         if self.duration.is_zero() {
+            self.content_raw = 1.0;
             self.content_progress = 1.0;
             self.content_started_at = None;
             return;
@@ -494,13 +604,14 @@ impl Animator {
         self.content_duration = if self.reduced_motion {
             Duration::from_millis(50)
         } else if self.animation == CapsuleAnimation::Spring {
-            Duration::from_secs_f32((spring_response_secs(self.duration) * 0.85).clamp(0.16, 0.36))
+            Duration::from_secs_f32((spring_response_secs(self.duration) * 0.78).clamp(0.18, 0.42))
         } else {
             self.duration
                 .saturating_sub(self.delay)
                 .min(Duration::from_millis(160))
         };
         self.content_started_at = Some(now);
+        self.content_raw = 0.0;
         self.content_progress = 0.0;
         self.advance(now);
     }
@@ -519,11 +630,14 @@ impl Animator {
                     self.content_duration
                 };
                 if duration.is_zero() || active_elapsed >= duration {
+                    self.content_raw = 1.0;
                     self.content_progress = 1.0;
                     self.content_started_at = None;
                     false
                 } else {
-                    let progress = active_elapsed.as_secs_f32() / duration.as_secs_f32();
+                    let progress =
+                        (active_elapsed.as_secs_f32() / duration.as_secs_f32()).clamp(0.0, 1.0);
+                    self.content_raw = progress;
                     self.content_progress = 1.0 - (1.0 - progress).powi(3);
                     true
                 }
@@ -570,26 +684,30 @@ impl Animator {
                 .saturating_duration_since(self.last_tick.unwrap_or(now))
                 .as_secs_f32();
             self.last_tick = Some(now);
+            let b = self.spring_bounciness.clamp(0.0, 1.0);
             let response = spring_response_secs(self.duration);
-            let base_zeta = spring_damping_ratio(self.spring_bounciness);
-            let (resp_w, resp_h, zeta_w, zeta_h) = if self.spring_expanding {
-                (
-                    response * 0.96,
-                    response * 1.03,
-                    base_zeta,
-                    (base_zeta + 0.03).min(1.0),
-                )
+            let zeta_w = axis_spring_zeta(
+                f32::from(self.start.width),
+                f32::from(self.target.width),
+                b,
+                self.spring_expanding,
+            );
+            let zeta_h = axis_spring_zeta(
+                f32::from(self.start.height),
+                f32::from(self.target.height),
+                b,
+                self.spring_expanding,
+            );
+            let (resp_w, resp_h) = if self.spring_expanding {
+                (response * 0.94, response * 1.03)
             } else {
-                (
-                    response * 0.96,
-                    response * 0.86,
-                    (base_zeta - 0.02).max(0.64),
-                    base_zeta,
-                )
+                (response * 0.98, response * 0.88)
             };
             let w_run = self.spring_w.step(dt, resp_w, zeta_w, 0.25, 1.5);
             let h_run = self.spring_h.step(dt, resp_h, zeta_h, 0.25, 1.5);
-            let y_run = self.spring_y.step(dt, response * 0.85, 0.72, 0.08, 0.8);
+            let y_run =
+                self.spring_y
+                    .step(dt, response * 1.30, (0.76 - 0.08 * b).max(0.68), 0.08, 0.8);
 
             let (factor_w, factor_h) = if self.squash_stretch {
                 let vw_norm = (self.spring_w.velocity / 2500.0).clamp(-1.0, 1.0).abs();

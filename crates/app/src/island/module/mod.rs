@@ -552,13 +552,13 @@ impl Capsule {
         self.animator.set_squash_stretch(ui_config.squash_stretch);
         self.animator.set_reduced_motion(ui_config.reduced_motion);
         let now = Instant::now();
+        self.animator.transition_to(target, now);
         if previous_module != self.module_manager.current_id() {
             self.outgoing_content = outgoing.filter(|outgoing| {
                 outgoing.view.entity_id() != self.module_manager.current().entity_id()
             });
             self.animator.reveal_content(now);
         }
-        self.animator.transition_to(target, now);
         let animating = self.animator.animating();
         if self.animator.content_progress() >= 1.0 {
             self.outgoing_content = None;

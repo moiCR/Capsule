@@ -216,13 +216,10 @@ fn usage(
     } else {
         "—".to_owned()
     };
-    let bottom = cx
-        .global::<services::AppState>()
-        .config
-        .get()
-        .ui
-        .capsule_location
-        == services::CapsuleLocation::Bottom;
+    let ui = &cx.global::<services::AppState>().config.get().ui;
+    let bottom = ui.capsule_location == services::CapsuleLocation::Bottom;
+    let blur_enabled =
+        !ui.reduced_motion && ui.content_transition == services::ContentTransition::FadeScale;
     div()
         .id("orbit-usage")
         .absolute()
@@ -250,6 +247,10 @@ fn usage(
                     .flex_col()
                     .gap(px(8.0))
                     .opacity(content_opacity)
+                    .when(
+                        blur_enabled && content_opacity > 0.005 && content_opacity < 0.995,
+                        |s| s.blur(px((1.0 - content_opacity) * 8.0)),
+                    )
                     .children(
                         [
                             ("cpu.svg", "CPU", percent(status.cpu), status.cpu),
@@ -354,13 +355,10 @@ fn power(
         ),
     ];
     let pending = status.pending;
-    let bottom = cx
-        .global::<services::AppState>()
-        .config
-        .get()
-        .ui
-        .capsule_location
-        == services::CapsuleLocation::Bottom;
+    let ui = &cx.global::<services::AppState>().config.get().ui;
+    let bottom = ui.capsule_location == services::CapsuleLocation::Bottom;
+    let blur_enabled =
+        !ui.reduced_motion && ui.content_transition == services::ContentTransition::FadeScale;
     div()
         .id("orbit-power")
         .absolute()
@@ -386,6 +384,9 @@ fn power(
                         .when(bottom, |s| s.bottom(px(32.0)))
                         .when(!bottom, |s| s.top(px(32.0)))
                         .opacity(opacity)
+                        .when(blur_enabled && opacity > 0.005 && opacity < 0.995, |s| {
+                            s.blur(px((1.0 - opacity) * 8.0))
+                        })
                         .flex()
                         .flex_col()
                         .gap(px(2.0))

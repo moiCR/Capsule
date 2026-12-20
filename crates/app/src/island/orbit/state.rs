@@ -75,8 +75,10 @@ impl OrbExpanded {
 
     pub(super) fn content_opacity(&self) -> f32 {
         let size = self.animator.size();
-        ((f32::from(size.height) - ORB_SIZE) / (self.height - ORB_SIZE)).clamp(0.0, 1.0)
-            * self.animator.content_progress()
+        let ratio =
+            ((f32::from(size.height) - ORB_SIZE) / (self.height - ORB_SIZE)).clamp(0.0, 1.0);
+        let delayed = ((ratio - 0.22) / 0.78).clamp(0.0, 1.0);
+        delayed * self.animator.content_progress()
     }
 
     fn bounds(

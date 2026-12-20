@@ -125,11 +125,11 @@ impl Capsule {
                 + super::orbit::BADGE_OVERHANG);
         let content_max = super::module::CapsuleModuleManager::static_maximum_size(cx);
         let mut maximum = content_max;
-        maximum.width *= 1.1;
+        maximum.width *= 1.16;
         if config.ui.capsule_style == CapsuleStyle::Concave {
             maximum.width += px(24.0);
         }
-        maximum.height *= 1.1;
+        maximum.height *= 1.16;
         maximum.height += margin;
         maximum.width += orbit_side * 2.0;
         if let Some(available) = available {
