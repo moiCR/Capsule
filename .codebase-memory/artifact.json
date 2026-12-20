@@ -1,12 +1,11 @@
 {
     "schema_version": 2,
-    "commit": "31b0f02a4d8de44b563622034d89c6da00bdcbe0",
-    "indexed_at": "2026-10-26T08:51:46Z",
+    "commit": "d1a1887e6a03fbd21cbc27d167bb4cedc2b9725f",
+    "indexed_at": "2026-12-20T19:49:53Z",
     "project": "home-moi-Proyectos-Capsule",
-    "nodes": 5661,
-    "edges": 25734,
-    "original_size": 26083328,
-    "compressed_size": 4195429,
-    "compression_level": 3,
-    "reconcile_basis": "git-clean-head"
+    "nodes": 5637,
+    "edges": 23385,
+    "original_size": 31588352,
+    "compressed_size": 4491377,
+    "compression_level": 3
 }
