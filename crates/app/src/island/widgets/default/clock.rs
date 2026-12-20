@@ -11,19 +11,19 @@ pub fn render_clock(time: &str, theme: &Theme) -> impl IntoElement {
         .w(px(CLOCK_WIDTH))
         .flex_shrink_0()
         .flex()
-        .flex_col()
-        .items_center()
+        .items_baseline()
         .justify_center()
+        .gap(px(1.5))
+        .whitespace_nowrap()
         .text_size(px(13.0))
         .text_color(theme.foreground())
         .child(digits.to_owned())
         .when_some(period, |s, period| {
             s.child(
                 div()
-                    .text_size(px(8.0))
-                    .line_height(px(9.0))
+                    .text_size(px(9.0))
                     .text_color(theme.foreground_muted())
-                    .child(period.to_owned()),
+                    .child(period.to_uppercase()),
             )
         })
 }

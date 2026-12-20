@@ -559,7 +559,15 @@ impl Capsule {
             });
             self.animator.reveal_content(now);
         }
-        let animating = self.animator.animating();
+        let absorbed = !matches!(
+            self.module_manager.current_id(),
+            CapsuleModuleId::Default | CapsuleModuleId::Lyrics
+        );
+        let duration = Duration::from_millis(ui_config.animation_duration_ms as u64);
+        self.orbit.update(cx, |orbit, _| {
+            orbit.set_absorbed(absorbed, duration, now);
+        });
+        let animating = self.animator.animating() || self.orbit.read(cx).animating();
         if self.animator.content_progress() >= 1.0 {
             self.outgoing_content = None;
         }

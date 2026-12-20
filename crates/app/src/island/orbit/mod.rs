@@ -48,6 +48,9 @@ pub(crate) struct OrbitVisual {
     pub id: OrbitId,
     pub bounds: Bounds<Pixels>,
     pub opacity: f32,
+    pub progress: f32,
+    pub bridge_anchor_x: Pixels,
+    pub side_left: bool,
     pub interactive: bool,
 }
 
@@ -71,6 +74,7 @@ pub(crate) struct Presentation {
     state: Snapshot,
     visuals: Vec<OrbitVisual>,
     capsule: Bounds<Pixels>,
+    gap: Pixels,
     content_opacity: f32,
     power_opacity: f32,
     power: PowerStatus,
@@ -189,6 +193,16 @@ impl Orbit {
         self.state.advance(now)
     }
 
+    pub fn animating(&self) -> bool {
+        self.state.animating()
+    }
+
+    pub fn set_absorbed(&mut self, absorbed: bool, duration: Duration, now: Instant) -> bool {
+        let changed = self.state.set_absorbed(absorbed, duration, now);
+        self.usage_enabled.send_replace(self.state.expanded.open);
+        changed
+    }
+
     pub fn expanded(&self) -> bool {
         self.state.expanded.open || self.state.power_expanded.open
     }
@@ -220,6 +234,7 @@ impl Orbit {
             state: self.state.snapshot,
             visuals: self.layout(viewport, capsule, gap, location).collect(),
             capsule,
+            gap,
             content_opacity: self.state.expanded.content_opacity(),
             power_opacity: self.state.power_expanded.content_opacity(),
             power: self.power.clone(),

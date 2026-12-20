@@ -6,8 +6,8 @@ pub use clock::render_clock;
 pub use status::{StatusSnapshot, render_status};
 pub use workspaces::{WorkspaceKey, render_workspaces, workspace_keys};
 
-pub const WORKSPACES_WIDTH: f32 = 76.0;
-pub const CLOCK_WIDTH: f32 = 42.0;
+pub const WORKSPACES_WIDTH: f32 = 64.0;
+pub const CLOCK_WIDTH: f32 = 66.0;
 pub const STATUS_WIDTH: f32 = WORKSPACES_WIDTH;
 pub const PADDING: f32 = 16.0;
 pub const GAP: f32 = 12.0;

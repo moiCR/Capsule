@@ -123,24 +123,35 @@ impl OrbExpanded {
 
 pub(super) struct State {
     pub snapshot: Snapshot,
+    power: Animator,
+    usage: Animator,
     shelf: Animator,
     recording: Animator,
     pub expanded: OrbExpanded,
     pub power_expanded: OrbExpanded,
     orbits: services::config::ui_config::OrbitConfig,
+    absorbed: bool,
     stagger: bool,
     reduced_motion: bool,
 }
 
 impl State {
     pub fn new() -> Self {
+        let now = Instant::now();
+        let mut power = Animator::new();
+        let mut usage = Animator::new();
+        power.transition_with_delay(true, Duration::ZERO, Duration::ZERO, now);
+        usage.transition_with_delay(true, Duration::ZERO, Duration::ZERO, now);
         Self {
             snapshot: Snapshot::default(),
+            power,
+            usage,
             shelf: Animator::new(),
             recording: Animator::new(),
             expanded: OrbExpanded::new(USAGE_PANEL_HEIGHT),
             power_expanded: OrbExpanded::new(POWER_PANEL_HEIGHT),
             orbits: services::config::ui_config::OrbitConfig::default(),
+            absorbed: false,
             stagger: true,
             reduced_motion: false,
         }
@@ -162,17 +173,30 @@ impl State {
         let changed = self.snapshot.shelf_count != state.shelf_count
             || self.snapshot.record_status != state.record_status
             || self.expanded.open;
-        let shelf_target = self.orbits.shelf && state.shelf_count > 0;
-        let record_target = self.orbits.record && state.record_status != RecordStatus::Stopped;
+        let shelf_target = !self.absorbed && self.orbits.shelf && state.shelf_count > 0;
+        let record_target =
+            !self.absorbed && self.orbits.record && state.record_status != RecordStatus::Stopped;
         self.snapshot = state;
+        let shelf_duration = if shelf_target {
+            duration
+        } else {
+            duration.mul_f32(0.75)
+        };
+        let record_duration = if record_target {
+            duration
+        } else {
+            duration.mul_f32(0.75)
+        };
         self.shelf
-            .transition_with_delay(shelf_target, duration, Duration::ZERO, now);
+            .transition_with_delay(shelf_target, shelf_duration, Duration::ZERO, now);
         self.recording
-            .transition_with_delay(record_target, duration, Duration::ZERO, now);
+            .transition_with_delay(record_target, record_duration, Duration::ZERO, now);
         changed
     }
 
     pub fn set_animation(&mut self, animation: services::CapsuleAnimation) {
+        self.power.set_animation(animation);
+        self.usage.set_animation(animation);
         self.shelf.set_animation(animation);
         self.recording.set_animation(animation);
         self.expanded.set_animation(animation);
@@ -180,6 +204,8 @@ impl State {
     }
 
     pub fn set_bounciness(&mut self, bounciness: f32) {
+        self.power.set_bounciness(bounciness);
+        self.usage.set_bounciness(bounciness);
         self.shelf.set_bounciness(bounciness);
         self.recording.set_bounciness(bounciness);
         self.expanded.set_bounciness(bounciness);
@@ -200,6 +226,51 @@ impl State {
         self.power_expanded.set_reduced_motion(reduced_motion);
     }
 
+    fn sync_visibility(&mut self, duration: Duration, emerge_delay: Duration, now: Instant) {
+        let power_target = !self.absorbed && self.orbits.power;
+        let usage_target = !self.absorbed && self.orbits.usage;
+        let shelf_target = !self.absorbed && self.orbits.shelf && self.snapshot.shelf_count > 0;
+        let record_target = !self.absorbed
+            && self.orbits.record
+            && self.snapshot.record_status != RecordStatus::Stopped;
+        let retract_duration = duration.mul_f32(0.75);
+        let outer_delay = if self.stagger && !duration.is_zero() {
+            emerge_delay + Duration::from_millis(30)
+        } else {
+            emerge_delay
+        };
+        let step = |animator: &mut Animator, target: bool, delay: Duration| {
+            let (d, del) = if target {
+                (duration, delay)
+            } else {
+                (retract_duration, Duration::ZERO)
+            };
+            animator.transition_with_delay(target, d, del, now);
+        };
+        step(&mut self.power, power_target, emerge_delay);
+        step(&mut self.usage, usage_target, emerge_delay);
+        step(&mut self.shelf, shelf_target, outer_delay);
+        step(&mut self.recording, record_target, outer_delay);
+    }
+
+    pub fn set_absorbed(&mut self, absorbed: bool, duration: Duration, now: Instant) -> bool {
+        if self.absorbed == absorbed {
+            return false;
+        }
+        self.absorbed = absorbed;
+        let duration = self.effective_duration(duration);
+        if absorbed {
+            self.close(duration, now);
+        }
+        let emerge_delay = if !absorbed && !duration.is_zero() {
+            (duration / 2).min(Duration::from_millis(110))
+        } else {
+            Duration::ZERO
+        };
+        self.sync_visibility(duration, emerge_delay, now);
+        true
+    }
+
     pub fn configure(
         &mut self,
         orbits: services::config::ui_config::OrbitConfig,
@@ -214,12 +285,7 @@ impl State {
         if !orbits.power && self.power_expanded.open {
             self.power_expanded.set_open(false, duration, now);
         }
-        let shelf_target = orbits.shelf && self.snapshot.shelf_count > 0;
-        let record_target = orbits.record && self.snapshot.record_status != RecordStatus::Stopped;
-        self.shelf
-            .transition_with_delay(shelf_target, duration, Duration::ZERO, now);
-        self.recording
-            .transition_with_delay(record_target, duration, Duration::ZERO, now);
+        self.sync_visibility(duration, Duration::ZERO, now);
     }
 
     pub fn toggle_usage(&mut self, duration: Duration, now: Instant) {
@@ -268,15 +334,19 @@ impl State {
     }
 
     pub fn advance(&mut self, now: Instant) -> bool {
+        let power = self.power.advance(now);
+        let usage = self.usage.advance(now);
         let shelf = self.shelf.advance(now);
         let recording = self.recording.advance(now);
-        let usage = self.expanded.animator.advance(now);
-        self.power_expanded.animator.advance(now) || usage || shelf || recording
+        let usage_expanded = self.expanded.animator.advance(now);
+        let power_expanded = self.power_expanded.animator.advance(now);
+        power || usage || shelf || recording || usage_expanded || power_expanded
     }
 
-    #[cfg(test)]
     pub fn animating(&self) -> bool {
-        self.shelf.animating()
+        self.power.animating()
+            || self.usage.animating()
+            || self.shelf.animating()
             || self.recording.animating()
             || self.expanded.animator.animating()
             || self.power_expanded.animator.animating()
@@ -334,6 +404,26 @@ impl State {
         } else {
             capsule.origin.y + px(7.0)
         };
+        let travel = px(ORB_SIZE) + gap;
+        let power_p = self.power.progress();
+        let usage_p = self.usage.progress();
+        let power_anchor = capsule.origin.x;
+        let power_x = power_anchor - travel * power_p.max(0.0);
+        let power_left = power_x + px(ORB_SIZE) - self.power_expanded.animator.size().width;
+        let usage_anchor = capsule.right();
+        let usage_x = (usage_anchor - px(ORB_SIZE)) + travel * usage_p.max(0.0);
+        let usage_right = usage_x + self.expanded.animator.size().width;
+        let shelf_anchor = if self.orbits.power && power_p > 0.005 {
+            power_left
+        } else {
+            capsule.origin.x
+        };
+        let record_anchor = if self.orbits.usage && usage_p > 0.005 {
+            usage_right
+        } else {
+            capsule.right()
+        };
+        let center_y = y + px(ORB_SIZE * 0.5);
         [
             OrbitId::Shelf,
             OrbitId::Recording,
@@ -342,47 +432,78 @@ impl State {
         ]
         .into_iter()
         .filter_map(move |id| {
-            let (enabled, progress, interactive) = match id {
-                OrbitId::Shelf => (
-                    self.orbits.shelf,
-                    self.shelf.progress(),
-                    self.shelf.active() && self.shelf.progress() >= 0.85,
-                ),
-                OrbitId::Recording => (
-                    self.orbits.record,
-                    self.recording.progress(),
-                    self.recording.active() && self.recording.progress() >= 0.85,
-                ),
-                OrbitId::Usage => (self.orbits.usage, 1.0, true),
-                OrbitId::Power => (self.orbits.power, 1.0, true),
-            };
-            if !enabled || progress <= 0.005 {
+            let (enabled, active, progress, bridge_anchor_x, base_x, side_left, is_expanded) =
+                match id {
+                    OrbitId::Shelf => {
+                        let p = self.shelf.progress();
+                        (
+                            self.orbits.shelf,
+                            self.shelf.active(),
+                            p,
+                            shelf_anchor,
+                            shelf_anchor - travel * p.max(0.0),
+                            true,
+                            false,
+                        )
+                    }
+                    OrbitId::Recording => {
+                        let p = self.recording.progress();
+                        (
+                            self.orbits.record,
+                            self.recording.active(),
+                            p,
+                            record_anchor,
+                            (record_anchor - px(ORB_SIZE)) + travel * p.max(0.0),
+                            false,
+                            false,
+                        )
+                    }
+                    OrbitId::Usage => (
+                        self.orbits.usage,
+                        self.usage.active(),
+                        usage_p,
+                        usage_anchor,
+                        usage_x,
+                        false,
+                        self.expanded.animator.size().height > px(ORB_SIZE + 1.0),
+                    ),
+                    OrbitId::Power => (
+                        self.orbits.power,
+                        self.power.active(),
+                        power_p,
+                        power_anchor,
+                        power_x,
+                        true,
+                        self.power_expanded.animator.size().height > px(ORB_SIZE + 1.0),
+                    ),
+                };
+            if !enabled || progress <= 0.005 || (!active && progress <= 0.01) {
                 return None;
             }
-            let offset = px(8.0 * (1.0 - progress));
-            let left_space = if self.orbits.power {
-                self.power_expanded.animator.size().width + gap
+            let interactive = active && progress >= 0.85;
+            let p_clamped = progress.clamp(0.0, 1.0);
+            let (orb_w, orb_h, orb_x) = if !is_expanded && p_clamped > 0.25 && p_clamped < 0.94 {
+                let stretch_pulse = ((p_clamped - 0.25) / 0.69 * std::f32::consts::PI)
+                    .sin()
+                    .max(0.0);
+                let extra_w = stretch_pulse * 3.0;
+                let h = ORB_SIZE - stretch_pulse;
+                let x = if side_left {
+                    base_x
+                } else {
+                    base_x - px(extra_w)
+                };
+                (ORB_SIZE + extra_w, h, x)
             } else {
-                px(0.0)
-            };
-            let right_space = if self.orbits.usage {
-                self.expanded.animator.size().width + gap
-            } else {
-                px(0.0)
-            };
-            let x = match id {
-                OrbitId::Shelf => capsule.origin.x - gap - left_space - px(ORB_SIZE) + offset,
-                OrbitId::Recording => capsule.right() + gap + right_space - offset,
-                OrbitId::Usage => capsule.right() + gap,
-                OrbitId::Power => capsule.origin.x - gap - px(ORB_SIZE),
+                (ORB_SIZE, ORB_SIZE, base_x)
             };
             let orb = Bounds {
-                origin: point(x, y),
-                size: gpui::size(px(ORB_SIZE), px(ORB_SIZE)),
+                origin: point(orb_x, center_y - px(orb_h * 0.5)),
+                size: gpui::size(px(orb_w), px(orb_h)),
             };
             if orb.origin.x < px(0.0)
                 || orb.right() + px(BADGE_OVERHANG) > viewport.width
-                || y < px(0.0)
+                || orb.origin.y < px(0.0)
                 || orb.bottom() > viewport.height
             {
                 return None;
@@ -395,7 +516,10 @@ impl State {
             Some(OrbitVisual {
                 id,
                 bounds,
-                opacity: progress,
+                opacity: p_clamped,
+                progress: p_clamped,
+                bridge_anchor_x,
+                side_left,
                 interactive,
             })
         })
@@ -709,6 +833,62 @@ mod tests {
         assert_eq!(state.expanded.extra_width(), px(0.0));
         assert_eq!(state.power_expanded.extra_width(), px(0.0));
         assert!(!state.animating());
+    }
+
+    #[test]
+    fn absorbing_retracts_all_orbs_into_capsule_edge_and_restores_them() {
+        let now = Instant::now();
+        let duration = Duration::from_millis(200);
+        let mut state = State::new();
+        state.update(
+            Snapshot {
+                shelf_count: 2,
+                record_status: RecordStatus::Recording,
+                ..Snapshot::default()
+            },
+            Duration::ZERO,
+            now,
+        );
+        let viewport = gpui::size(px(1500.0), px(900.0));
+        let capsule = visible_bounds(
+            viewport,
+            gpui::size(px(250.0), px(40.0)),
+            px(8.0),
+            &CapsuleLocation::TOP,
+        );
+        assert_eq!(
+            state
+                .layout(viewport, capsule, px(12.0), CapsuleLocation::TOP)
+                .count(),
+            4
+        );
+        state.toggle_usage(Duration::ZERO, now);
+        assert!(state.expanded.open);
+        assert!(state.set_absorbed(true, duration, now));
+        assert!(!state.expanded.open);
+        assert!(state.animating());
+        assert!(!state.advance(now + duration));
+        assert_eq!(
+            state
+                .layout(viewport, capsule, px(12.0), CapsuleLocation::TOP)
+                .count(),
+            0
+        );
+        let restore_at = now + Duration::from_secs(1);
+        assert!(state.set_absorbed(false, duration, restore_at));
+        assert!(state.animating());
+        for step in 1..=30 {
+            if !state.advance(restore_at + Duration::from_millis(step * 16)) {
+                break;
+            }
+        }
+        assert!(!state.animating());
+        assert_eq!(
+            state
+                .layout(viewport, capsule, px(12.0), CapsuleLocation::TOP)
+                .count(),
+            4
+        );
     }
 
     #[test]

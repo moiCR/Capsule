@@ -82,6 +82,12 @@ pub fn render(
             cx,
         )));
 
+    let (clock_digits, clock_period) = snapshot
+        .time
+        .split_once(' ')
+        .map_or((snapshot.time.as_str(), None), |(digits, period)| {
+            (digits, Some(period))
+        });
     let clock = div()
         .id("collapse-default")
         .flex()
@@ -96,9 +102,21 @@ pub fn render(
         .on_click(cx.listener(|_, _, _, cx| cx.emit(CapsuleModuleEvent::Close)))
         .child(
             div()
+                .flex()
+                .items_baseline()
+                .gap(px(2.0))
+                .whitespace_nowrap()
                 .text_size(px(22.0))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(snapshot.time.clone()),
+                .child(clock_digits.to_owned())
+                .when_some(clock_period, |s, period| {
+                    s.child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(theme.foreground_muted())
+                            .child(period.to_uppercase()),
+                    )
+                }),
         )
         .child(
             div()

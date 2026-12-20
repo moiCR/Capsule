@@ -1,6 +1,6 @@
 use super::{ORB_SIZE, OrbitId, Presentation, USAGE_PANEL_WIDTH};
 use crate::island::{Capsule, widgets::style};
-use gpui::{Context, IntoElement, div, prelude::*, px, svg};
+use gpui::{ColorExt, Context, IntoElement, div, prelude::*, px, svg};
 use services::RecordStatus;
 use ui::theme::Theme;
 
@@ -8,6 +8,81 @@ const CONTENT_INSET: f32 = 11.0;
 const ICON_SLOT: f32 = 20.0;
 const COLUMN_GAP: f32 = 8.0;
 const ACTION_PADDING: f32 = 4.0;
+
+#[allow(clippy::too_many_arguments)]
+fn liquid_bridge(
+    anchor_x: f32,
+    orb_x: f32,
+    orb_w: f32,
+    orb_y: f32,
+    orb_h: f32,
+    side_left: bool,
+    gap: f32,
+    color: gpui::Hsla,
+) -> Option<impl IntoElement + use<>> {
+    let cx = orb_x + orb_w * 0.5;
+    let cy = orb_y + orb_h * 0.5;
+    let r = orb_h * 0.5;
+    let dir = if side_left { -1.0 } else { 1.0 };
+    let d = (cx - anchor_x) * dir;
+    let edge_gap = d - orb_w * 0.5;
+    let max_gap = (gap * 0.85).max(9.0);
+    if d <= -r * 0.65 || edge_gap >= max_gap {
+        return None;
+    }
+    let stretch = ((edge_gap + r * 0.55) / (max_gap + r * 0.55)).clamp(0.0, 1.0);
+    let attach_h0 = r * (1.16 - 0.72 * stretch.powf(1.2));
+    let attach_h1 = r * (0.98 - 0.54 * stretch.powf(1.1));
+    let waist_h = (r * 0.88 * (1.0 - stretch).powf(1.45) - r * 0.08 * stretch).max(0.0);
+    let x0 = anchor_x - dir * 5.0;
+    let x1 = cx;
+    let xm = anchor_x + dir * (edge_gap * 0.5).max(0.0);
+    let min_x = x0.min(x1) - 2.0;
+    let max_x = x0.max(x1) + 2.0;
+    let half_h = attach_h0.max(attach_h1).max(r) + 2.0;
+    let top_y = cy - half_h;
+    let box_w = (max_x - min_x).max(1.0);
+    let box_h = (half_h * 2.0).max(1.0);
+    let p = |x: f32, y: f32| gpui::point(px(x - min_x), px(y - top_y));
+    let c0_top = p(x0 + (xm - x0) * 0.55, cy - attach_h0 * 0.85);
+    let c1_top = p(xm - (xm - x0) * 0.35, cy - waist_h);
+    let c2_top = p(xm + (x1 - xm) * 0.35, cy - waist_h);
+    let c3_top = p(x1 - (x1 - xm) * 0.45, cy - attach_h1 * 0.90);
+    let c3_bot = p(x1 - (x1 - xm) * 0.45, cy + attach_h1 * 0.90);
+    let c2_bot = p(xm + (x1 - xm) * 0.35, cy + waist_h);
+    let c1_bot = p(xm - (xm - x0) * 0.35, cy + waist_h);
+    let c0_bot = p(x0 + (xm - x0) * 0.55, cy + attach_h0 * 0.85);
+    let p0_top = p(x0, cy - attach_h0);
+    let pm_top = p(xm, cy - waist_h);
+    let p1_top = p(x1, cy - attach_h1);
+    let p1_bot = p(x1, cy + attach_h1);
+    let pm_bot = p(xm, cy + waist_h);
+    let p0_bot = p(x0, cy + attach_h0);
+    Some(
+        gpui::canvas(
+            |_, _, _| (),
+            move |bounds, _, window, _| {
+                let mut path = gpui::PathBuilder::fill();
+                let o = bounds.origin;
+                path.move_to(o + p0_top);
+                path.cubic_bezier_to(o + pm_top, o + c0_top, o + c1_top);
+                path.cubic_bezier_to(o + p1_top, o + c2_top, o + c3_top);
+                path.line_to(o + p1_bot);
+                path.cubic_bezier_to(o + pm_bot, o + c3_bot, o + c2_bot);
+                path.cubic_bezier_to(o + p0_bot, o + c1_bot, o + c0_bot);
+                path.close();
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+            },
+        )
+        .absolute()
+        .left(px(min_x))
+        .top(px(top_y))
+        .w(px(box_w))
+        .h(px(box_h)),
+    )
+}
 
 pub(super) fn render(
     presentation: Presentation,
@@ -18,10 +93,32 @@ pub(super) fn render(
         state,
         visuals,
         capsule,
+        gap,
         content_opacity,
         power_opacity,
         power: power_status,
     } = presentation;
+    let bridge_color = style::background(theme);
+    let gap_f = f32::from(gap).max(12.0);
+    let bridges: Vec<_> = visuals
+        .iter()
+        .filter_map(|visual| {
+            let collapsed = visual.bounds.size.height <= px(ORB_SIZE + 2.0);
+            if !collapsed || visual.progress <= 0.05 || visual.progress >= 0.96 {
+                return None;
+            }
+            liquid_bridge(
+                f32::from(visual.bridge_anchor_x - capsule.origin.x),
+                f32::from(visual.bounds.origin.x - capsule.origin.x),
+                f32::from(visual.bounds.size.width),
+                f32::from(visual.bounds.origin.y - capsule.origin.y),
+                f32::from(visual.bounds.size.height),
+                visual.side_left,
+                gap_f,
+                bridge_color,
+            )
+        })
+        .collect();
     div()
         .absolute()
         .top_0()
@@ -29,6 +126,7 @@ pub(super) fn render(
         .w(capsule.size.width)
         .h(capsule.size.height)
         .font_family(theme.font_family())
+        .children(bridges)
         .children(visuals.into_iter().map(|visual| {
             let id = visual.id;
             if id == OrbitId::Power {
@@ -39,6 +137,9 @@ pub(super) fn render(
                 return usage(visual, capsule, state.usage, content_opacity, theme, cx)
                     .into_any_element();
             }
+            let body_opacity = (visual.progress / 0.18).clamp(0.0, 1.0);
+            let border_alpha = ((visual.progress - 0.72) / 0.28).clamp(0.0, 1.0);
+            let icon_opacity = ((visual.progress - 0.35) / 0.48).clamp(0.0, 1.0);
             let indicator = match id {
                 OrbitId::Power => svg()
                     .path("power.svg")
@@ -76,17 +177,18 @@ pub(super) fn render(
                 .absolute()
                 .left(visual.bounds.origin.x - capsule.origin.x)
                 .top(visual.bounds.origin.y - capsule.origin.y)
-                .size(px(ORB_SIZE))
+                .w(visual.bounds.size.width)
+                .h(visual.bounds.size.height)
                 .rounded_full()
                 .bg(style::background(theme))
                 .border_1()
-                .border_color(style::border(theme))
-                .opacity(visual.opacity)
+                .border_color(style::border(theme).opacity(border_alpha))
+                .opacity(body_opacity)
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(indicator)
-                .when(id == OrbitId::Shelf, |element| {
+                .child(div().opacity(icon_opacity).child(indicator))
+                .when(id == OrbitId::Shelf && icon_opacity > 0.05, |element| {
                     element.child(
                         gpui::deferred(
                             div()
@@ -106,6 +208,7 @@ pub(super) fn render(
                                 .flex()
                                 .items_center()
                                 .justify_center()
+                                .opacity(icon_opacity)
                                 .child(if state.shelf_count > 99 {
                                     "99+".to_owned()
                                 } else {
@@ -136,6 +239,7 @@ pub(super) fn render(
 fn toggle(
     id: OrbitId,
     progress: f32,
+    icon_opacity: f32,
     bottom: bool,
     theme: &Theme,
     cx: &mut Context<Capsule>,
@@ -167,6 +271,7 @@ fn toggle(
             div()
                 .relative()
                 .size(px(13.0))
+                .opacity(icon_opacity)
                 .child(
                     svg()
                         .absolute()
@@ -220,6 +325,9 @@ fn usage(
     let bottom = ui.capsule_location == services::CapsuleLocation::Bottom;
     let blur_enabled =
         !ui.reduced_motion && ui.content_transition == services::ContentTransition::FadeScale;
+    let body_opacity = (visual.progress / 0.18).clamp(0.0, 1.0);
+    let border_alpha = ((visual.progress - 0.72) / 0.28).clamp(0.0, 1.0);
+    let icon_opacity = ((visual.progress - 0.35) / 0.48).clamp(0.0, 1.0);
     div()
         .id("orbit-usage")
         .absolute()
@@ -230,11 +338,19 @@ fn usage(
         .rounded(px((f32::from(visual.bounds.size.height) * 0.5).min(16.0)))
         .bg(style::background(theme))
         .border_1()
-        .border_color(style::border(theme))
+        .border_color(style::border(theme).opacity(border_alpha))
+        .opacity(body_opacity)
         .overflow_hidden()
         .text_color(theme.foreground())
         .occlude()
-        .child(toggle(OrbitId::Usage, content_opacity, bottom, theme, cx))
+        .child(toggle(
+            OrbitId::Usage,
+            content_opacity,
+            icon_opacity,
+            bottom,
+            theme,
+            cx,
+        ))
         .when(content_opacity > 0.0, |element| {
             element.child(
                 div()
@@ -361,6 +477,9 @@ fn power(
     let bottom = ui.capsule_location == services::CapsuleLocation::Bottom;
     let blur_enabled =
         !ui.reduced_motion && ui.content_transition == services::ContentTransition::FadeScale;
+    let body_opacity = (visual.progress / 0.18).clamp(0.0, 1.0);
+    let border_alpha = ((visual.progress - 0.72) / 0.28).clamp(0.0, 1.0);
+    let icon_opacity = ((visual.progress - 0.35) / 0.48).clamp(0.0, 1.0);
     div()
         .id("orbit-power")
         .absolute()
@@ -371,11 +490,19 @@ fn power(
         .rounded(px((f32::from(visual.bounds.size.height) * 0.5).min(16.0)))
         .bg(style::background(theme))
         .border_1()
-        .border_color(style::border(theme))
+        .border_color(style::border(theme).opacity(border_alpha))
+        .opacity(body_opacity)
         .overflow_hidden()
         .text_color(theme.foreground())
         .occlude()
-        .child(toggle(OrbitId::Power, opacity, bottom, theme, cx))
+        .child(toggle(
+            OrbitId::Power,
+            opacity,
+            icon_opacity,
+            bottom,
+            theme,
+            cx,
+        ))
         .when(opacity > 0.0, |element| {
             element
                 .child(

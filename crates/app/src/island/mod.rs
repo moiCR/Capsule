@@ -220,15 +220,6 @@ impl Render for Capsule {
             .w(draw_size.width)
             .h(draw_size.height)
             .flex_shrink_0()
-            .when(concave, |s| {
-                s.child(widgets::style::concave_background(
-                    draw_size,
-                    self.window_state.radius,
-                    bottom,
-                    widgets::style::background(&theme),
-                ))
-            })
-            .child(container)
             .child(
                 self.orbit
                     .read(cx)
@@ -244,7 +235,16 @@ impl Render for Capsule {
                         self.location,
                     )
                     .render(&theme, cx),
-            );
+            )
+            .when(concave, |s| {
+                s.child(widgets::style::concave_background(
+                    draw_size,
+                    self.window_state.radius,
+                    bottom,
+                    widgets::style::background(&theme),
+                ))
+            })
+            .child(container);
         div()
             .track_focus(&self.orbit.read(cx).focus_handle)
             .on_key_down(cx.listener(|capsule, event: &gpui::KeyDownEvent, _, cx| {

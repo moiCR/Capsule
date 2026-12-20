@@ -36,6 +36,11 @@ pub fn render(
     .absolute()
     .size_full();
 
+    let (digits, period) = time_str
+        .split_once(' ')
+        .map_or((time_str.as_str(), None), |(digits, period)| {
+            (digits, Some(period))
+        });
     div()
         .id("bar-widget-clock")
         .relative()
@@ -49,10 +54,22 @@ pub fn render(
         .hover_style(move |s| s.bg(hover_bg))
         .child(
             div()
+                .flex()
+                .items_baseline()
+                .gap(px(1.5))
+                .whitespace_nowrap()
                 .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_size(px(13.0))
                 .text_color(theme.foreground())
-                .child(time_str),
+                .child(digits.to_owned())
+                .when_some(period, |s, period| {
+                    s.child(
+                        div()
+                            .text_size(px(9.0))
+                            .text_color(theme.foreground_muted())
+                            .child(period.to_uppercase()),
+                    )
+                }),
         )
         .on_mouse_down(
             gpui::MouseButton::Left,
