@@ -560,7 +560,7 @@ impl Capsule {
         }
         self.animator.transition_to(target, now);
         let animating = self.animator.animating();
-        if self.animator.outgoing_opacity() <= 0.001 && self.animator.content_progress() >= 1.0 {
+        if self.animator.content_progress() >= 1.0 {
             self.outgoing_content = None;
         }
         self.sync_window(cx);
@@ -587,7 +587,7 @@ impl Capsule {
                 let now = Instant::now();
                 let orbits_running = capsule.orbit.update(cx, |orbit, _| orbit.advance(now));
                 let running = capsule.animator.advance(now) || orbits_running;
-                if capsule.animator.outgoing_opacity() <= 0.001 {
+                if capsule.animator.content_progress() >= 1.0 {
                     capsule.outgoing_content = None;
                 }
                 capsule.animation_frame_pending = running;
