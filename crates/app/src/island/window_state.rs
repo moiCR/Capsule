@@ -52,7 +52,10 @@ pub(super) fn visible_bounds(
         CapsuleLocation::BOTTOM => viewport.height - margin - size.height,
     };
     Bounds {
-        origin: point((viewport.width - size.width) / 2.0, y),
+        origin: point(
+            px(((f32::from(viewport.width) - f32::from(size.width)) * 0.5).floor()),
+            y,
+        ),
         size,
     }
 }

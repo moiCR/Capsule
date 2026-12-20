@@ -248,7 +248,9 @@ fn usage(
                     .gap(px(8.0))
                     .opacity(content_opacity)
                     .when(
-                        blur_enabled && content_opacity > 0.005 && content_opacity < 0.995,
+                        blur_enabled
+                            && content_opacity > 0.005
+                            && (1.0 - content_opacity) * 8.0 >= 1.2,
                         |s| s.blur(px((1.0 - content_opacity) * 8.0)),
                     )
                     .children(
@@ -384,9 +386,10 @@ fn power(
                         .when(bottom, |s| s.bottom(px(32.0)))
                         .when(!bottom, |s| s.top(px(32.0)))
                         .opacity(opacity)
-                        .when(blur_enabled && opacity > 0.005 && opacity < 0.995, |s| {
-                            s.blur(px((1.0 - opacity) * 8.0))
-                        })
+                        .when(
+                            blur_enabled && opacity > 0.005 && (1.0 - opacity) * 8.0 >= 1.2,
+                            |s| s.blur(px((1.0 - opacity) * 8.0)),
+                        )
                         .flex()
                         .flex_col()
                         .gap(px(2.0))

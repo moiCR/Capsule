@@ -566,12 +566,16 @@ impl Animator {
             return 0.0;
         }
         let (start, span, max_blur) = if self.spring_expanding {
-            (0.20, 0.65, 14.0)
+            (0.20, 0.36, 10.0)
         } else {
-            (0.52, 0.44, 8.0)
+            (0.52, 0.26, 6.0)
         };
         let u = ((self.content_raw - start) / span).clamp(0.0, 1.0);
-        (1.0 - ease_out_quad(u)) * max_blur
+        if u >= 1.0 {
+            0.0
+        } else {
+            (1.0 - ease_out_quad(u)) * max_blur
+        }
     }
 
     pub fn content_slide_offset(&self) -> Pixels {
@@ -581,7 +585,7 @@ impl Animator {
         {
             return px(0.0);
         }
-        px(-(1.0 - self.incoming_opacity()) * 12.0)
+        px((-(1.0 - self.incoming_opacity()) * 8.0).round())
     }
 
     pub fn content_scale(&self) -> f32 {

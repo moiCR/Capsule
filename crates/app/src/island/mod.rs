@@ -79,35 +79,43 @@ impl Render for Capsule {
                 .min(f32::from(s.width) * 0.5)
                 .min(f32::from(s.height) * 0.5)
         };
+        let viewport = window.viewport_size();
+        let draw_size = gpui::size(
+            gpui::px(f32::from(size.width).round().max(1.0)),
+            gpui::px(f32::from(size.height).round().max(1.0)),
+        );
         let start_r = effective_radius(start);
         let target_r = effective_radius(target);
         let current_r = (start_r + (target_r - start_r) * morph_ratio)
-            .min(f32::from(size.width) * 0.5)
-            .min(f32::from(size.height) * 0.5)
+            .min(f32::from(draw_size.width) * 0.5)
+            .min(f32::from(draw_size.height) * 0.5)
             .max(0.0);
-        let (radius, _) = widgets::style::concave_radii(size, self.window_state.radius);
+        let (radius, _) = widgets::style::concave_radii(draw_size, self.window_state.radius);
         let y_offset = if concave || self.window_state.margin <= 0.0 {
             gpui::px(0.0)
         } else {
             self.animator.y_offset()
         };
-        let effective_margin = (gpui::px(self.window_state.margin) + y_offset).max(gpui::px(0.0));
-        let content_size = if animating_size { target } else { size };
-        let overshoot_y = (size.height - content_size.height).max(gpui::px(0.0)) * 0.5;
-        let collapse_offset =
-            ((size.height - content_size.height) * 0.5).clamp(gpui::px(-6.0), gpui::px(10.0));
+        let effective_margin = gpui::px(
+            f32::from((gpui::px(self.window_state.margin) + y_offset).max(gpui::px(0.0))).round(),
+        );
+        let viewport_w = f32::from(viewport.width);
+        let capsule_x = ((viewport_w - f32::from(draw_size.width)) * 0.5).floor();
+        let content_size = if animating_size { target } else { draw_size };
+        let content_x =
+            ((viewport_w - f32::from(content_size.width).round()) * 0.5).floor() - capsule_x;
         let content_element = div()
             .id("capsule-module-content")
             .when(animating_size, |s| {
                 s.absolute()
-                    .left((size.width - content_size.width) * 0.5)
+                    .left(gpui::px(content_x))
                     .when(expanding, |s| {
-                        s.when(bottom, |s| s.bottom(overshoot_y + slide))
-                            .when(!bottom, |s| s.top(overshoot_y + slide))
+                        s.when(bottom, |s| s.bottom(slide))
+                            .when(!bottom, |s| s.top(slide))
                     })
                     .when(!expanding, |s| {
-                        s.when(bottom, |s| s.bottom(collapse_offset))
-                            .when(!bottom, |s| s.top(collapse_offset))
+                        s.when(bottom, |s| s.bottom(gpui::px(0.0)))
+                            .when(!bottom, |s| s.top(gpui::px(0.0)))
                     })
             })
             .when(!animating_size, |s| {
@@ -119,7 +127,7 @@ impl Render for Capsule {
             .on_drop(cx.listener(Self::drop_on_shelf))
             .on_drop(cx.listener(Self::drop_shelf_file))
             .opacity(incoming_opacity)
-            .when(incoming_blur > 0.05 && incoming_opacity > 0.005, |s| {
+            .when(incoming_blur >= 1.2 && incoming_opacity > 0.005, |s| {
                 s.blur(gpui::px(incoming_blur))
             })
             .child(self.module_manager.current());
@@ -143,8 +151,8 @@ impl Render for Capsule {
             .on_mouse_exit(cx.listener(|capsule, _, _, cx| {
                 capsule.set_shelf_drop_hovered(false, cx);
             }))
-            .w(size.width)
-            .h(size.height)
+            .w(draw_size.width)
+            .h(draw_size.height)
             .flex_shrink_0()
             .overflow_hidden()
             .when(!concave, |s| {
@@ -167,14 +175,20 @@ impl Render for Capsule {
                     .filter(|_| outgoing_opacity > 0.005),
                 |s, outgoing| {
                     let compact_outgoing = outgoing.size.height <= target.height;
-                    let compact_offset = ((size.height - outgoing.size.height) * 0.5)
-                        .clamp(gpui::px(0.0), gpui::px(12.0));
-                    let pull = gpui::px((1.0 - outgoing_opacity) * 14.0);
+                    let outgoing_x = ((viewport_w - f32::from(outgoing.size.width).round()) * 0.5)
+                        .floor()
+                        - capsule_x;
+                    let compact_offset = gpui::px(
+                        ((f32::from(draw_size.height) - f32::from(outgoing.size.height)) * 0.5)
+                            .clamp(0.0, 12.0)
+                            .round(),
+                    );
+                    let pull = gpui::px(((1.0 - outgoing_opacity) * 14.0).round());
                     s.child(
                         div()
                             .id("capsule-outgoing-content")
                             .absolute()
-                            .left((size.width - outgoing.size.width) * 0.5)
+                            .left(gpui::px(outgoing_x))
                             .when(compact_outgoing, |s| {
                                 s.when(bottom, |s| s.bottom(compact_offset))
                                     .when(!bottom, |s| s.top(compact_offset))
@@ -186,7 +200,7 @@ impl Render for Capsule {
                             .w(outgoing.size.width)
                             .h(outgoing.size.height)
                             .opacity(outgoing.opacity * outgoing_opacity)
-                            .when(outgoing_blur > 0.05, |s| s.blur(gpui::px(outgoing_blur)))
+                            .when(outgoing_blur >= 1.2, |s| s.blur(gpui::px(outgoing_blur)))
                             .capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                             .capture_any_mouse_up(|_, _, cx| {
                                 if !cx.has_active_drag() {
@@ -199,13 +213,16 @@ impl Render for Capsule {
             )
             .child(content_element);
         let container = div()
-            .relative()
-            .w(size.width)
-            .h(size.height)
+            .absolute()
+            .left(gpui::px(capsule_x))
+            .when(bottom, |s| s.bottom(effective_margin))
+            .when(!bottom, |s| s.top(effective_margin))
+            .w(draw_size.width)
+            .h(draw_size.height)
             .flex_shrink_0()
             .when(concave, |s| {
                 s.child(widgets::style::concave_background(
-                    size,
+                    draw_size,
                     self.window_state.radius,
                     bottom,
                     widgets::style::background(&theme),
@@ -216,10 +233,10 @@ impl Render for Capsule {
                 self.orbit
                     .read(cx)
                     .presentation(
-                        window.viewport_size(),
+                        viewport,
                         window_state::visible_bounds(
-                            window.viewport_size(),
-                            size,
+                            viewport,
+                            draw_size,
                             effective_margin,
                             &self.location,
                         ),
@@ -228,7 +245,7 @@ impl Render for Capsule {
                     )
                     .render(&theme, cx),
             );
-        let root = div()
+        div()
             .track_focus(&self.orbit.read(cx).focus_handle)
             .on_key_down(cx.listener(|capsule, event: &gpui::KeyDownEvent, _, cx| {
                 if event.keystroke.key == "f4" && event.keystroke.modifiers.alt {
@@ -243,12 +260,6 @@ impl Render for Capsule {
             }))
             .relative()
             .size_full()
-            .flex()
-            .flex_col()
-            .items_center();
-        match self.location {
-            CapsuleLocation::TOP => root.pt(effective_margin).child(container),
-            CapsuleLocation::BOTTOM => root.justify_end().pb(effective_margin).child(container),
-        }
+            .child(container)
     }
 }

@@ -522,9 +522,9 @@ impl Render for DashboardModule {
                     .id("island-dash-home-wrap")
                     .absolute()
                     .inset_0()
-                    .top(px(-progress * 8.0))
+                    .top(px((-progress * 8.0).round()))
                     .opacity(home_opacity)
-                    .when(home_blur > 0.05, |s| s.blur(px(home_blur)))
+                    .when(home_blur >= 1.2, |s| s.blur(px(home_blur)))
                     .when(progress > 0.0, |s| {
                         s.capture_any_mouse_down(|_, _, cx| cx.stop_propagation())
                     })
@@ -533,7 +533,7 @@ impl Render for DashboardModule {
         }
 
         if let Some(subview) = self.overlay_view.clone() {
-            let offset_y = (1.0 - sub_opacity) * 10.0;
+            let offset_y = ((1.0 - sub_opacity) * 10.0).round();
             let content = widgets::details::render_subview(self, &subview, &theme, cx);
             let overlay = div()
                 .id("island-dash-subview")
@@ -541,7 +541,7 @@ impl Render for DashboardModule {
                 .inset_0()
                 .top(px(offset_y))
                 .opacity(sub_opacity)
-                .when(sub_blur > 0.05 && sub_opacity > 0.005, |s| {
+                .when(sub_blur >= 1.2 && sub_opacity > 0.005, |s| {
                     s.blur(px(sub_blur))
                 })
                 .on_mouse_down(MouseButton::Left, |_, _, cx| {
